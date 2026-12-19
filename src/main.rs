@@ -53,33 +53,32 @@ fn destination(input: &str) -> String {
         return "https://www.google.com".to_string();
     }
 
-    // A URL with an explicit web scheme must have a valid host.
-    if input.starts_with("https://") || input.starts_with("http://") {
-        if let Ok(parsed) = Url::parse(input) {
+    // Explicit HTTP(S) URLs are opened directly.
+    if let Ok(parsed) = Url::parse(input) {
+        if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() {
+            return parsed.to_string();
+        }
+    }
+
+    // Plain words are searches; domain-like input, localhost, and IPs are URLs.
+    let host_candidate = input.split('/').next().unwrap_or(input);
+    let looks_like_host = host_candidate.eq_ignore_ascii_case("localhost")
+        || host_candidate.parse::<std::net::IpAddr>().is_ok()
+        || host_candidate.contains('.');
+    if looks_like_host && !input.chars().any(char::is_whitespace) {
+        let candidate = format!("https://{input}");
+        if let Ok(parsed) = Url::parse(&candidate) {
             if parsed.host_str().is_some() {
                 return parsed.to_string();
             }
         }
-        return search_url(input);
     }
 
-    // Treat plain text (including a single word) as a search.
-    // Only domain-like names, localhost, and IP addresses become URLs.
-    if !input.chars().any(char::is_whitespace) {
-        let candidate = format!("https://{input}");
-        if let Ok(parsed) = Url::parse(&candidate) {
-            if let Some(host) = parsed.host_str() {
-                let is_ip = host.parse::<IpAddr>().is_ok();
-                if host == "localhost" || host.contains('.') || is_ip {
-                    return parsed.to_string();
-                }
-            }
-        }
-    }
-
-    search_url(input)
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("q", input)
+        .finish();
+    format!("https://www.google.com/search?{query}")
 }
-
 fn page_title(url: &str) -> String {
     Url::parse(url)
         .ok()
