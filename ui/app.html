@@ -9,7 +9,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px "Segoe UI",Arial,sans-serif}
 body{position:relative}
-#stars{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.82}
+#stars{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:auto;opacity:.9;cursor:crosshair}
 .chrome{position:relative;z-index:2}
 .tabs{height:42px;display:flex;align-items:end;gap:5px;padding:5px 10px 0;background:#0d0e15;border-bottom:1px solid #242333}
 .tab-list{display:flex;align-items:end;gap:5px;min-width:0;flex:1;height:100%;overflow:hidden}
@@ -33,8 +33,8 @@ body{position:relative}
 #address::placeholder{color:#858198}
 .toolbar-right{display:flex;align-items:center;gap:4px}
 .window-action{width:32px;height:32px;border:0;border-radius:9px;background:transparent;color:#aaa6bb;cursor:pointer}
-.home{position:absolute;z-index:1;inset:104px 0 0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:radial-gradient(ellipse at 50% 48%,#17152b 0%,#0b0c14 38%,#08090e 76%)}
-.home-inner{position:relative;z-index:1;width:min(640px,calc(100% - 40px));margin-top:-28px;text-align:center}
+.home{position:absolute;z-index:1;inset:104px 0 0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:transparent;pointer-events:none}
+.home-inner{position:relative;z-index:1;width:min(640px,calc(100% - 40px));margin-top:-28px;text-align:center;pointer-events:auto}
 .moon-mark{width:116px;height:116px;margin:0 auto 20px;filter:drop-shadow(0 0 24px #9c88ff45)}
 .wordmark{font-size:42px;font-weight:650;letter-spacing:1.2px;color:#f5f2ff}
 .wordmark span{color:var(--purple)}
@@ -173,24 +173,63 @@ body{position:relative}
   const ctx=canvas.getContext("2d");
   const reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let stars=[];
-  let width=0,height=0,raf=0;
+  let bursts=[];
+  let pointer={x:-1000,y:-1000,down:false};
+  let width=0,height=0,raf=0,lastFrame=0;
   function resize(){
     const dpr=Math.min(window.devicePixelRatio||1,1.5);
     width=window.innerWidth;height=window.innerHeight;
     canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
     ctx.setTransform(dpr,0,0,dpr,0,0);
     const count=Math.min(72,Math.max(34,Math.round(width*height/18000)));
-    stars=Array.from({length:count},()=>({x:Math.random()*width,y:Math.random()*height,r:.45+Math.random()*1.15,a:.25+Math.random()*.65,s:.08+Math.random()*.24,p:Math.random()*Math.PI*2}));
+    stars=Array.from({length:count},()=>({x:Math.random()*width,y:Math.random()*height,vx:(Math.random()-.5)*.12,vy:-.025-Math.random()*.13,r:.55+Math.random()*1.25,a:.3+Math.random()*.65,s:.08+Math.random()*.24,p:Math.random()*Math.PI*2,twinkle:Math.random()>.88}));
   }
-  function draw(){
+  function makeBurst(x,y){
+    bursts.push({x,y,r:2,life:1,particles:Array.from({length:13},(_,i)=>({angle:(Math.PI*2*i/13)+Math.random()*.2,speed:1+Math.random()*2.3,size:1+Math.random()*1.4}))});
+    if(bursts.length>5)bursts.shift();
+    for(const star of stars){
+      const dx=star.x-x,dy=star.y-y,d=Math.hypot(dx,dy)||1;
+      if(d<145){const force=(1-d/145)*2.8;star.vx+=(dx/d)*force;star.vy+=(dy/d)*force;}
+    }
+  }
+  canvas.addEventListener("pointermove",event=>{
+    const rect=canvas.getBoundingClientRect();pointer.x=event.clientX-rect.left;pointer.y=event.clientY-rect.top;
+  },{passive:true});
+  canvas.addEventListener("pointerleave",()=>{pointer.x=-1000;pointer.y=-1000;pointer.down=false;},{passive:true});
+  canvas.addEventListener("pointerdown",event=>{
+    if(event.button!==0)return;
+    const rect=canvas.getBoundingClientRect();pointer.x=event.clientX-rect.left;pointer.y=event.clientY-rect.top;pointer.down=true;
+    makeBurst(pointer.x,pointer.y);
+  });
+  window.addEventListener("pointerup",()=>{pointer.down=false;},{passive:true});
+  function draw(now=0){
+    const dt=Math.min((now-lastFrame)/16.67||1,2.2);lastFrame=now;
     ctx.clearRect(0,0,width,height);
     for(const star of stars){
-      const pulse=reduce?1:(.65+Math.sin(performance.now()*.0007+star.p)*.25);
+      const dx=pointer.x-star.x,dy=pointer.y-star.y,d=Math.hypot(dx,dy)||1;
+      if(!reduce&&d<115){const pull=(1-d/115)*.018*dt;star.vx+=dx/d*pull;star.vy+=dy/d*pull;}
+      star.vx*=.985;star.vy*=.985;
+      star.x+=star.vx*dt;star.y+=star.vy*dt+star.vy*0.12;
+      star.y-=star.s*.12*dt;
+      if(star.x< -4)star.x=width+4;if(star.x>width+4)star.x=-4;
+      if(star.y< -4)star.y=height+4;if(star.y>height+4)star.y=-4;
+      const pulse=reduce?1:(.68+Math.sin(now*.0012+star.p)*.26);
       ctx.globalAlpha=star.a*pulse;
       ctx.fillStyle="#fff";
       ctx.beginPath();ctx.arc(star.x,star.y,star.r,0,Math.PI*2);ctx.fill();
-      if(!reduce){star.y-=star.s*.12;if(star.y<0)star.y=height;}
+      if(star.twinkle){ctx.globalAlpha*=.42;ctx.fillRect(star.x-3,star.y-.45,6,.9);ctx.fillRect(star.x-.45,star.y-3,.9,6);}
     }
+    for(const burst of bursts){
+      burst.life-=.022*dt;burst.r+=2.8*dt;
+      ctx.globalAlpha=Math.max(0,burst.life)*.7;ctx.strokeStyle="#cfc3ff";ctx.lineWidth=1.2;
+      ctx.beginPath();ctx.arc(burst.x,burst.y,burst.r,0,Math.PI*2);ctx.stroke();
+      for(const particle of burst.particles){
+        const distance=(1-burst.life)*particle.speed*34;
+        ctx.globalAlpha=Math.max(0,burst.life);ctx.fillStyle="#eeeaff";
+        ctx.beginPath();ctx.arc(burst.x+Math.cos(particle.angle)*distance,burst.y+Math.sin(particle.angle)*distance,particle.size,0,Math.PI*2);ctx.fill();
+      }
+    }
+    bursts=bursts.filter(burst=>burst.life>0);
     ctx.globalAlpha=1;
     if(!reduce)raf=requestAnimationFrame(draw);
   }
