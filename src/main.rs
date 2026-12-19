@@ -257,9 +257,9 @@ fn install_download_handler(
         let bytes_operation = operation.clone();
         let bytes_initial = initial.clone();
         let bytes_handler = BytesReceivedChangedEventHandler::create(Box::new(move |_sender, _args| {
-            let mut received = 0u64;
-            let mut total = 0u64;
-            let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+            let mut received = 0i64;
+            let mut total = 0i64;
+            let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
             unsafe {
                 bytes_operation.BytesReceived(&mut received)?;
                 bytes_operation.TotalBytesToReceive(&mut total)?;
@@ -279,17 +279,17 @@ fn install_download_handler(
         let state_operation = operation.clone();
         let state_initial = initial.clone();
         let state_handler = StateChangedEventHandler::create(Box::new(move |_sender, _args| {
-            let mut received = 0u64;
-            let mut total = 0u64;
-            let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+            let mut received = 0i64;
+            let mut total = 0i64;
+            let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
             unsafe {
                 state_operation.BytesReceived(&mut received)?;
                 state_operation.TotalBytesToReceive(&mut total)?;
                 state_operation.State(&mut state)?;
             }
             let mut update = state_initial.clone();
-            update.received = received;
-            update.total = total;
+            update.received = received.max(0) as u64;
+            update.total = total.max(0) as u64;
             update.status = download_status(state);
             let _ = state_proxy.send_event(UserEvent::DownloadUpdated(update));
             Ok(())
