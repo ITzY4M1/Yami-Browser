@@ -60,7 +60,7 @@ enum UserEvent {
     Command(BrowserMessage),
     AdBlocked,
     DownloadUpdated(DownloadSnapshot),
-    FilterListsUpdated(FilterStatus),
+    FilterListsDownloaded(Result<(String, String), String>),
 }
 
 struct Tab {
@@ -361,11 +361,10 @@ fn main() -> wry::Result<()> {
     let mut filter_status = filter_engine.status();
     if filter_engine.needs_update() {
         filter_status.updating = true;
-        let engine = filter_engine.clone();
         let update_proxy = proxy.clone();
         std::thread::spawn(move || {
-            let _ = engine.update_lists();
-            let _ = update_proxy.send_event(UserEvent::FilterListsUpdated(engine.status()));
+            let result = FilterEngine::download_lists();
+            let _ = update_proxy.send_event(UserEvent::FilterListsDownloaded(result));
         });
     }
 
@@ -543,11 +542,10 @@ fn main() -> wry::Result<()> {
                     "update-filters" => {
                         if !filter_status.updating {
                             filter_status.updating = true;
-                            let engine = filter_engine.clone();
                             let update_proxy = proxy.clone();
                             std::thread::spawn(move || {
-                                let _ = engine.update_lists();
-                                let _ = update_proxy.send_event(UserEvent::FilterListsUpdated(engine.status()));
+                                let result = FilterEngine::download_lists();
+                                let _ = update_proxy.send_event(UserEvent::FilterListsDownloaded(result));
                             });
                         }
                     }
@@ -658,8 +656,24 @@ fn main() -> wry::Result<()> {
                     session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
                 );
             }
-            Event::UserEvent(UserEvent::FilterListsUpdated(status)) => {
-                filter_status = status;
+            Event::UserEvent(UserEvent::FilterListsDownloaded(result)) => {
+                filter_status = match result {
+                    Ok((easylist, easyprivacy)) => match filter_engine.apply_lists(easylist, easyprivacy) {
+                        Ok(status) => status,
+                        Err(error) => {
+                            let mut status = filter_engine.status();
+                            status.updating = false;
+                            status.error = Some(error);
+                            status
+                        }
+                    },
+                    Err(error) => {
+                        let mut status = filter_engine.status();
+                        status.updating = false;
+                        status.error = Some(error);
+                        status
+                    }
+                };
                 sync_ui(
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
