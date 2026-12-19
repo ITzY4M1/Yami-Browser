@@ -346,7 +346,7 @@ body{position:relative}
   try{const saved=JSON.parse(localStorage.getItem("yami.settings")||"{}");if(["google","bing","duckduckgo"].includes(saved.searchEngine))settings.searchEngine=saved.searchEngine;}catch(_){}
   const saveSettings=()=>{try{localStorage.setItem("yami.settings",JSON.stringify(settings));}catch(_){}};
   let savedSession=[];
-  try{const saved=JSON.parse(localStorage.getItem("yami.session")||"[]");if(Array.isArray(saved))savedSession=saved.filter(url=>typeof url==="string"&&/^https?:\\/\\//i.test(url)).slice(0,20);}catch(_){}
+  try{const saved=JSON.parse(localStorage.getItem("yami.session")||"[]");if(Array.isArray(saved))savedSession=saved.filter(url=>typeof url==="string"&&(url.startsWith("http://")||url.startsWith("https://"))).slice(0,20);}catch(_){}
   window.addEventListener("load",()=>{send("set-search-engine",null,settings.searchEngine);send("restore-session",null,JSON.stringify(savedSession));});
   const bookmarkButton=document.getElementById("bookmark-button");
   const moreButton=document.getElementById("more-button");
@@ -527,7 +527,7 @@ body{position:relative}
   window.yamiSetState = next => {
     state=next;
     if(state.searchEngine&&settings.searchEngine!==state.searchEngine){settings.searchEngine=state.searchEngine;saveSettings();}
-    if(state.sessionRestored){try{localStorage.setItem("yami.session",JSON.stringify(state.tabs.map(tab=>tab.url).filter(url=>/^https?:\\/\\//i.test(url)).slice(0,20)));}catch(_){}}
+    if(state.sessionRestored){try{localStorage.setItem("yami.session",JSON.stringify(state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20)));}catch(_){}}
     renderTabs();
     if(browserPopover.classList.contains("open")&&["menu","privacy","downloads"].includes(popoverMode))renderPopover(popoverMode);
     const active=state.tabs.find(tab=>tab.id===state.activeId);
