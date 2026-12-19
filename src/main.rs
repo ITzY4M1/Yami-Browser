@@ -117,7 +117,11 @@ fn search_url(query: &str, search_engine: &str) -> String {
 fn destination(input: &str, search_engine: &str) -> String {
     let input = input.trim();
     if input.is_empty() {
-        return search_url("", search_engine);
+        return match search_engine {
+            "bing" => "https://www.bing.com".to_string(),
+            "duckduckgo" => "https://duckduckgo.com".to_string(),
+            _ => "https://www.google.com".to_string(),
+        };
     }
 
     // Explicit HTTP(S) URLs are opened directly.
@@ -537,7 +541,7 @@ fn main() -> wry::Result<()> {
                         }
                     }
                     "update-filters" => {
-                        if !filter_engine.status().updating {
+                        if !filter_status.updating {
                             filter_status.updating = true;
                             let engine = filter_engine.clone();
                             let update_proxy = proxy.clone();
