@@ -1,0 +1,22 @@
+! Yami Browser built-in fallback rules
+||doubleclick.net^
+||googlesyndication.com^
+||googleadservices.com^
+||adservice.google.com^
+||adnxs.com^
+||adform.net^
+||taboola.com^
+||outbrain.com^
+||criteo.com^
+||scorecardresearch.com^
+||quantserve.com^
+||pubmatic.com^
+||openx.net^
+||rubiconproject.com^
+||smartadserver.com^
+||casalemedia.com^
+||advertising.com^
+||serving-sys.com^
+||bidswitch.net^
+||sharethrough.com^
+||lijit.com^
