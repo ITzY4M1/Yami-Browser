@@ -24,15 +24,15 @@ use url::Url;
 use filter_engine::{FilterEngine, FilterStatus};
 use webview2_com::{
     take_pwstr, BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
-    StateChangedEventHandler,
+    StateChangedEventHandler, TrySuspendCompletedHandler,
     Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE,
+        ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_8, COREWEBVIEW2_DOWNLOAD_STATE,
         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
         COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
         COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
     },
 };
-use windows::core::{Interface, PWSTR};
+use windows::core::{BOOL, Interface, PWSTR};
 use wry::{Rect, WebView, WebViewBuilder, WebViewExtWindows};
 
 const CHROME_HEIGHT: u32 = 104;
@@ -69,6 +69,7 @@ struct Tab {
     url: String,
     address_text: String,
     webview: Option<WebView>,
+    suspended: bool,
 }
 
 #[derive(Serialize)]
@@ -318,7 +319,31 @@ fn install_download_handler(
 fn set_active_visibility(tabs: &mut [Tab], active_id: u64, menu_open: bool) {
     for tab in tabs {
         if let Some(webview) = &tab.webview {
-            let _ = webview.set_visible(tab.id == active_id && !menu_open);
+            let is_active = tab.id == active_id;
+            let _ = webview.set_visible(is_active && !menu_open);
+
+            if is_active && tab.suspended {
+                if let Ok(core3) = webview.webview().cast::<ICoreWebView2_3>() {
+                    let _ = unsafe { core3.Resume() };
+                }
+                tab.suspended = false;
+            } else if !is_active && !tab.suspended {
+                let core = webview.webview();
+                if let Ok(core8) = core.cast::<ICoreWebView2_8>() {
+                    let mut is_playing_audio = BOOL(0);
+                    if unsafe { core8.IsDocumentPlayingAudio(&mut is_playing_audio) }.is_ok()
+                        && is_playing_audio.as_bool()
+                    {
+                        continue;
+                    }
+                }
+                if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
+                    let handler = TrySuspendCompletedHandler::create(Box::new(|_error, _result| Ok(())));
+                    if unsafe { core3.TrySuspend(&handler) }.is_ok() {
+                        tab.suspended = true;
+                    }
+                }
+            }
         }
     }
 }
@@ -399,6 +424,7 @@ fn main() -> wry::Result<()> {
                             url: String::new(),
                             address_text: String::new(),
                             webview: None,
+                            suspended: false,
                         });
                         active_id = id;
                     }
@@ -420,6 +446,7 @@ fn main() -> wry::Result<()> {
                             tab.url.clear();
                             tab.address_text.clear();
                             tab.webview = None;
+                            tab.suspended = false;
                             active_id = tab.id;
                         }
                     }
@@ -568,7 +595,7 @@ fn main() -> wry::Result<()> {
                                     next_id += 1;
                                     let mut tab = Tab {
                                         id, title: page_title(&url), url: url.clone(),
-                                        address_text: String::new(), webview: None,
+                                        address_text: String::new(), webview: None, suspended: false,
                                     };
                                     if let Ok(webview) = build_page(&window, window.inner_size(), &url) {
                                         let blocked_proxy = proxy.clone();
