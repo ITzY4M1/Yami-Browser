@@ -14,7 +14,7 @@ use webview2_com::{
     },
 };
 use windows::{
-    core::HSTRING,
+    core::{HSTRING, Interface},
     Win32::System::Com::IStream,
 };
 use wry::{WebView, WebViewExtWindows};
