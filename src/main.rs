@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adblock;
+mod filter_engine;
 
 use serde::{Deserialize, Serialize};
 use tao::{
@@ -20,6 +21,7 @@ use std::{
     },
 };
 use url::Url;
+use filter_engine::{FilterEngine, FilterStatus};
 use webview2_com::{
     take_pwstr, BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
     StateChangedEventHandler,
@@ -58,6 +60,7 @@ enum UserEvent {
     Command(BrowserMessage),
     AdBlocked,
     DownloadUpdated(DownloadSnapshot),
+    FilterListsUpdated(FilterStatus),
 }
 
 struct Tab {
@@ -182,6 +185,7 @@ fn sync_ui(
     search_engine: &str,
     dark_mode_override: bool,
     downloads: &[DownloadSnapshot],
+    filter_status: &FilterStatus,
 ) {
     let snapshots: Vec<TabSnapshot> = tabs
         .iter()
@@ -195,8 +199,9 @@ fn sync_ui(
     if let Ok(json) = serde_json::to_string(&snapshots) {
         let search_engine_json = serde_json::to_string(search_engine).unwrap();
         let downloads_json = serde_json::to_string(downloads).unwrap();
+        let filter_status_json = serde_json::to_string(filter_status).unwrap();
         let script = format!(
-            "window.yamiSetState({{tabs:{json},activeId:{active_id},adBlockEnabled:{adblock_enabled},blockedCount:{blocked_count},sessionRestored:{session_restored},searchEngine:{search_engine_json},darkModeOverride:{dark_mode_override},downloads:{downloads_json}}});"
+            "window.yamiSetState({{tabs:{json},activeId:{active_id},adBlockEnabled:{adblock_enabled},blockedCount:{blocked_count},sessionRestored:{session_restored},searchEngine:{search_engine_json},darkModeOverride:{dark_mode_override},downloads:{downloads_json},filterStatus:{filter_status_json}}});"
         );
         let _ = chrome.evaluate_script(&script);
     }
@@ -320,6 +325,16 @@ fn main() -> wry::Result<()> {
     let proxy = event_loop.create_proxy();
     let adblock_enabled = Arc::new(AtomicBool::new(load_adblock_setting()));
     let blocked_count = Arc::new(AtomicU64::new(0));
+    let filter_engine = Arc::new(FilterEngine::new());
+    let mut filter_status = filter_engine.status();
+    if filter_engine.needs_update() {
+        let engine = filter_engine.clone();
+        let update_proxy = proxy.clone();
+        std::thread::spawn(move || {
+            let _ = engine.update_lists();
+            let _ = update_proxy.send_event(UserEvent::FilterListsUpdated(engine.status()));
+        });
+    }
 
     let window = WindowBuilder::new()
         .with_title("Yami Browser")
@@ -360,7 +375,7 @@ fn main() -> wry::Result<()> {
         &chrome, &tabs, active_id,
         adblock_enabled.load(Ordering::Relaxed),
         blocked_count.load(Ordering::Relaxed),
-        session_restored, &search_engine, dark_mode_override, &downloads,
+        session_restored, &search_engine, dark_mode_override, &downloads, &filter_status,
     );
 
     event_loop.run(move |event, _, control_flow| {
@@ -421,6 +436,7 @@ fn main() -> wry::Result<()> {
                                     if let Err(error) = adblock::install(
                                         &webview,
                                         adblock_enabled.clone(),
+                                        filter_engine.clone(),
                                         move || {
                                             let _ = blocked_proxy.send_event(UserEvent::AdBlocked);
                                         },
@@ -481,6 +497,16 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     }
+                    "update-filters" => {
+                        if !filter_engine.status().updating {
+                            let engine = filter_engine.clone();
+                            let update_proxy = proxy.clone();
+                            std::thread::spawn(move || {
+                                let _ = engine.update_lists();
+                                let _ = update_proxy.send_event(UserEvent::FilterListsUpdated(engine.status()));
+                            });
+                        }
+                    }
                     "toggle-adblock" => {
                         let enabled = !adblock_enabled.load(Ordering::Relaxed);
                         adblock_enabled.store(enabled, Ordering::Relaxed);
@@ -536,6 +562,7 @@ fn main() -> wry::Result<()> {
                                         let blocked_proxy = proxy.clone();
                                         if let Err(error) = adblock::install(
                                             &webview, adblock_enabled.clone(),
+                                            filter_engine.clone(),
                                             move || { let _ = blocked_proxy.send_event(UserEvent::AdBlocked); },
                                         ) { eprintln!("Ad blocker setup failed: {error}"); }
                                         if let Err(error) = install_download_handler(
@@ -561,7 +588,7 @@ fn main() -> wry::Result<()> {
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
                     blocked_count.load(Ordering::Relaxed),
-                    session_restored, &search_engine, dark_mode_override, &downloads,
+                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status,
                 );
             }
             Event::UserEvent(UserEvent::AdBlocked) => {
@@ -585,6 +612,15 @@ fn main() -> wry::Result<()> {
                     adblock_enabled.load(Ordering::Relaxed),
                     blocked_count.load(Ordering::Relaxed),
                     session_restored, &search_engine, dark_mode_override, &downloads,
+                );
+            }
+            Event::UserEvent(UserEvent::FilterListsUpdated(status)) => {
+                filter_status = status;
+                sync_ui(
+                    &chrome, &tabs, active_id,
+                    adblock_enabled.load(Ordering::Relaxed),
+                    blocked_count.load(Ordering::Relaxed),
+                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status,
                 );
             }
             Event::WindowEvent {
