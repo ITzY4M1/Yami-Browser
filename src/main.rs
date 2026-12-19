@@ -390,6 +390,7 @@ fn main() -> wry::Result<()> {
         url: String::new(),
         address_text: String::new(),
         webview: None,
+        suspended: false,
     }];
     let mut active_id = 1;
     let mut next_id = 2;
