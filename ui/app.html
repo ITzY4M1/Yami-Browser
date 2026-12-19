@@ -338,7 +338,7 @@ body{position:relative}
   const reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let stars=[];
   let bursts=[];
-  let pointer={x:-1000,y:-1000,down:false};
+  let pointer={x:-1000,y:-1000,down:false,dragged:null,lastX:0,lastY:0};
   let width=0,height=0,raf=0,lastFrame=0;
   function resize(){
     const dpr=Math.min(window.devicePixelRatio||1,1.5);
@@ -346,35 +346,75 @@ body{position:relative}
     canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
     ctx.setTransform(dpr,0,0,dpr,0,0);
     const count=Math.min(72,Math.max(34,Math.round(width*height/18000)));
-    stars=Array.from({length:count},()=>({x:Math.random()*width,y:Math.random()*height,vx:(Math.random()-.5)*.12,vy:-.025-Math.random()*.13,r:.55+Math.random()*1.25,a:.3+Math.random()*.65,s:.08+Math.random()*.24,p:Math.random()*Math.PI*2,twinkle:Math.random()>.88}));
+    stars=Array.from({length:count},()=>({
+      x:Math.random()*width,y:Math.random()*height,
+      vx:(Math.random()-.5)*.12,vy:(Math.random()-.5)*.12,
+      driftX:(Math.random()-.5)*.035,driftY:(Math.random()-.5)*.035,
+      r:.55+Math.random()*1.25,a:.3+Math.random()*.65,
+      p:Math.random()*Math.PI*2,twinkle:Math.random()>.88
+    }));
   }
   function makeBurst(x,y){
     bursts.push({x,y,r:2,life:1,particles:Array.from({length:13},(_,i)=>({angle:(Math.PI*2*i/13)+Math.random()*.2,speed:1+Math.random()*2.3,size:1+Math.random()*1.4}))});
     if(bursts.length>5)bursts.shift();
-    for(const star of stars){
-      const dx=star.x-x,dy=star.y-y,d=Math.hypot(dx,dy)||1;
-      if(d<145){const force=(1-d/145)*2.8;star.vx+=(dx/d)*force;star.vy+=(dy/d)*force;}
-    }
   }
-  canvas.addEventListener("pointermove",event=>{
-    const rect=canvas.getBoundingClientRect();pointer.x=event.clientX-rect.left;pointer.y=event.clientY-rect.top;
+  function movePointer(event){
+    const rect=canvas.getBoundingClientRect();
+    const x=event.clientX-rect.left,y=event.clientY-rect.top;
+    if(pointer.dragged!==null){
+      const star=stars[pointer.dragged];
+      if(star){
+        star.x=x;star.y=y;
+        star.vx=(x-pointer.lastX)*.16;
+        star.vy=(y-pointer.lastY)*.16;
+      }
+    }
+    pointer.x=x;pointer.y=y;pointer.lastX=x;pointer.lastY=y;
+  }
+  canvas.addEventListener("pointermove",movePointer,{passive:true});
+  canvas.addEventListener("pointerleave",()=>{
+    if(pointer.dragged===null){pointer.x=-1000;pointer.y=-1000;}
   },{passive:true});
-  canvas.addEventListener("pointerleave",()=>{pointer.x=-1000;pointer.y=-1000;pointer.down=false;},{passive:true});
   canvas.addEventListener("pointerdown",event=>{
     if(event.button!==0)return;
-    const rect=canvas.getBoundingClientRect();pointer.x=event.clientX-rect.left;pointer.y=event.clientY-rect.top;pointer.down=true;
-    makeBurst(pointer.x,pointer.y);
+    movePointer(event);
+    pointer.down=true;
+    let nearest=-1,nearestDistance=30;
+    stars.forEach((star,index)=>{
+      const distance=Math.hypot(star.x-pointer.x,star.y-pointer.y);
+      if(distance<nearestDistance){nearest=index;nearestDistance=distance;}
+    });
+    pointer.dragged=nearest>=0?nearest:null;
+    if(pointer.dragged===null){
+      for(const star of stars){
+        const dx=star.x-pointer.x,dy=star.y-pointer.y,d=Math.hypot(dx,dy)||1;
+        if(d<145){const force=(1-d/145)*.22;star.vx+=(dx/d)*force;star.vy+=(dy/d)*force;}
+      }
+      makeBurst(pointer.x,pointer.y);
+    }
+    if(canvas.setPointerCapture)canvas.setPointerCapture(event.pointerId);
   });
-  window.addEventListener("pointerup",()=>{pointer.down=false;},{passive:true});
+  function releasePointer(){
+    pointer.down=false;
+    pointer.dragged=null;
+  }
+  canvas.addEventListener("pointerup",releasePointer);
+  canvas.addEventListener("pointercancel",releasePointer);
   function draw(now=0){
     const dt=Math.min((now-lastFrame)/16.67||1,2.2);lastFrame=now;
     ctx.clearRect(0,0,width,height);
-    for(const star of stars){
+    for(let index=0;index<stars.length;index++){
+      const star=stars[index];
       const dx=pointer.x-star.x,dy=pointer.y-star.y,d=Math.hypot(dx,dy)||1;
-      if(!reduce&&d<115){const pull=(1-d/115)*.018*dt;star.vx+=dx/d*pull;star.vy+=dy/d*pull;}
-      star.vx*=.985;star.vy*=.985;
-      star.x+=star.vx*dt;star.y+=star.vy*dt+star.vy*0.12;
-      star.y-=star.s*.12*dt;
+      if(!reduce&&pointer.dragged!==index&&d<100){
+        const repel=(1-d/100)*.012*dt;
+        star.vx-=dx/d*repel;star.vy-=dy/d*repel;
+      }
+      if(pointer.dragged!==index){
+        star.vx=(star.vx+star.driftX*dt)*.992;
+        star.vy=(star.vy+star.driftY*dt)*.992;
+        star.x+=star.vx*dt;star.y+=star.vy*dt;
+      }
       if(star.x< -4)star.x=width+4;if(star.x>width+4)star.x=-4;
       if(star.y< -4)star.y=height+4;if(star.y>height+4)star.y=-4;
       const pulse=reduce?1:(.68+Math.sin(now*.0012+star.p)*.26);
@@ -385,11 +425,11 @@ body{position:relative}
     }
     for(const burst of bursts){
       burst.life-=.022*dt;burst.r+=2.8*dt;
-      ctx.globalAlpha=Math.max(0,burst.life)*.7;ctx.strokeStyle="#cfc3ff";ctx.lineWidth=1.2;
+      ctx.globalAlpha=Math.max(0,burst.life)*.7;ctx.strokeStyle="#ffffff";ctx.lineWidth=1.2;
       ctx.beginPath();ctx.arc(burst.x,burst.y,burst.r,0,Math.PI*2);ctx.stroke();
       for(const particle of burst.particles){
         const distance=(1-burst.life)*particle.speed*34;
-        ctx.globalAlpha=Math.max(0,burst.life);ctx.fillStyle="#eeeaff";
+        ctx.globalAlpha=Math.max(0,burst.life);ctx.fillStyle="#ffffff";
         ctx.beginPath();ctx.arc(burst.x+Math.cos(particle.angle)*distance,burst.y+Math.sin(particle.angle)*distance,particle.size,0,Math.PI*2);ctx.fill();
       }
     }
