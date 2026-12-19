@@ -27,6 +27,7 @@ use webview2_com::{
         ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE,
         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
         COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
+        COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
     },
 };
 use windows::core::PWSTR;
@@ -239,16 +240,16 @@ fn install_download_handler(
             .unwrap_or_else(|| "Download".to_string());
 
         operations.borrow_mut().insert(id, operation.clone());
-        let mut received = 0u64;
-        let mut total = 0u64;
+        let mut received = 0i64;
+        let mut total = 0i64;
         unsafe {
             operation.BytesReceived(&mut received)?;
             operation.TotalBytesToReceive(&mut total)?;
         }
-        let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+        let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
         unsafe { operation.State(&mut state)?; }
         let initial = DownloadSnapshot {
-            id, name, url, path, received, total, status: download_status(state),
+            id, name, url, path, received: received.max(0) as u64, total: total.max(0) as u64, status: download_status(state),
         };
         let _ = proxy.send_event(UserEvent::DownloadUpdated(initial.clone()));
 
@@ -265,8 +266,8 @@ fn install_download_handler(
                 bytes_operation.State(&mut state)?;
             }
             let mut update = bytes_initial.clone();
-            update.received = received;
-            update.total = total;
+            update.received = received.max(0) as u64;
+            update.total = total.max(0) as u64;
             update.status = download_status(state);
             let _ = bytes_proxy.send_event(UserEvent::DownloadUpdated(update));
             Ok(())
