@@ -113,7 +113,7 @@ body{position:relative}
       <div class="quick-links-head">SHORTCUTS <button class="manage-shortcuts" id="manage-shortcuts" type="button">จัดการ</button></div>
       <div class="quick-links" id="quick-links"></div>
     </div>
-    <div class="home-hint">A little quieter. A little faster.</div>
+    <div class="home-hint">Discover More Faster</div>
   </div>
 </section>
 <div class="shortcut-editor" id="shortcut-editor" role="dialog" aria-modal="true" aria-labelledby="shortcut-title">
@@ -190,6 +190,39 @@ body{position:relative}
       const url = document.createElement("small");
       url.textContent = shortcut.url;
       label.append(url);
+      const edit = document.createElement("button");
+      edit.className = "shortcut-remove";
+      edit.type = "button";
+      edit.textContent = "✎";
+      edit.title = "แก้ไขทางลัด " + shortcut.name;
+      edit.addEventListener("click",() => {
+        document.getElementById("shortcut-name").value = shortcut.name;
+        document.getElementById("shortcut-url").value = shortcut.url;
+        shortcuts.splice(index,1);
+        saveShortcuts();
+        renderShortcuts();
+        document.getElementById("shortcut-name").focus();
+      });
+      const up = document.createElement("button");
+      up.className = "shortcut-remove";
+      up.type = "button";
+      up.textContent = "↑";
+      up.title = "เลื่อนขึ้น";
+      up.disabled = index===0;
+      up.addEventListener("click",() => {
+        [shortcuts[index-1],shortcuts[index]]=[shortcuts[index],shortcuts[index-1]];
+        saveShortcuts(); renderShortcuts();
+      });
+      const down = document.createElement("button");
+      down.className = "shortcut-remove";
+      down.type = "button";
+      down.textContent = "↓";
+      down.title = "เลื่อนลง";
+      down.disabled = index===shortcuts.length-1;
+      down.addEventListener("click",() => {
+        [shortcuts[index+1],shortcuts[index]]=[shortcuts[index],shortcuts[index+1]];
+        saveShortcuts(); renderShortcuts();
+      });
       const remove = document.createElement("button");
       remove.className = "shortcut-remove";
       remove.type = "button";
@@ -201,7 +234,7 @@ body{position:relative}
         saveShortcuts();
         renderShortcuts();
       });
-      row.append(label,remove);
+      row.append(label,edit,up,down,remove);
       shortcutItems.append(row);
     });
   }
