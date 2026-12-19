@@ -3,10 +3,10 @@ $root = Split-Path -Parent $PSScriptRoot
 $assets = Join-Path $root "assets"
 New-Item -ItemType Directory -Force -Path $assets | Out-Null
 function Get-Pixel([int]$x,[int]$y,[int]$w,[int]$h) {
-  $t=[double]$y/[Math]::Max(1,$h-1); $r=[int](22+18*(1-$t)); $g=[int](18+10*(1-$t)); $b=[int](36+36*(1-$t))
+  $t=[double]$y/[Math]::Max(1,$h-1); $shade=[int](10+18*(1-$t)); $r=$shade; $g=$shade; $b=$shade
   $cx=$w*.48; $cy=$h*.43; $rad=[Math]::Min($w,$h)*.29; $dx=$x-$cx; $dy=$y-$cy
-  if (($dx*$dx+$dy*$dy)-le($rad*$rad) -and (($x-($cx+$rad*.4))*($x-($cx+$rad*.4))+($y-($cy-$rad*.13))*($y-($cy-$rad*.13)))-gt(($rad*.83)*($rad*.83))) {$r=198;$g=184;$b=255}
-  if ([Math]::Abs($x-$w*.76)-lt[Math]::Max(1,$w*.018) -and [Math]::Abs($y-$h*.27)-lt[Math]::Max(1,$h*.018)) {$r=239;$g=229;$b=255}
+  if (($dx*$dx+$dy*$dy)-le($rad*$rad) -and (($x-($cx+$rad*.4))*($x-($cx+$rad*.4))+($y-($cy-$rad*.13))*($y-($cy-$rad*.13)))-gt(($rad*.83)*($rad*.83))) {$r=255;$g=255;$b=255}
+  if ([Math]::Abs($x-$w*.76)-lt[Math]::Max(1,$w*.018) -and [Math]::Abs($y-$h*.27)-lt[Math]::Max(1,$h*.018)) {$r=255;$g=255;$b=255}
   return @($r,$g,$b,255)
 }
 function Write-Bmp([string]$path,[int]$w,[int]$h) {
@@ -31,4 +31,4 @@ function Write-Ico([string]$path,[int[]]$sizes) {
 Write-Bmp (Join-Path $assets "installer-sidebar.bmp") 164 314
 Write-Bmp (Join-Path $assets "installer-header.bmp") 55 55
 Write-Ico (Join-Path $assets "yami.ico") @(16,32,48,64,128,256)
-Write-Host "Generated Yami crescent-moon application icon and installer artwork."
+Write-Host "Generated monochrome crescent-moon application icon and installer artwork."
