@@ -10,7 +10,6 @@ use tao::{
     window::{Window, WindowBuilder},
 };
 use std::{
-    net::IpAddr,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -74,17 +73,21 @@ fn save_adblock_setting(enabled: bool) {
     let _ = std::fs::write(path, if enabled { "true" } else { "false" });
 }
 
-fn search_url(query: &str) -> String {
+fn search_url(query: &str, search_engine: &str) -> String {
     let encoded = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("q", query)
         .finish();
-    format!("https://www.google.com/search?{encoded}")
+    match search_engine {
+        "bing" => format!("https://www.bing.com/search?{encoded}"),
+        "duckduckgo" => format!("https://duckduckgo.com/?{encoded}"),
+        _ => format!("https://www.google.com/search?{encoded}"),
+    }
 }
 
-fn destination(input: &str) -> String {
+fn destination(input: &str, search_engine: &str) -> String {
     let input = input.trim();
     if input.is_empty() {
-        return "https://www.google.com".to_string();
+        return search_url("", search_engine);
     }
 
     // Explicit HTTP(S) URLs are opened directly.
@@ -111,7 +114,7 @@ fn destination(input: &str) -> String {
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("q", input)
         .finish();
-    format!("https://www.google.com/search?{query}")
+    match search_engine { "bing" => format!("https://www.bing.com/search?{query}"), "duckduckgo" => format!("https://duckduckgo.com/?{query}"), _ => format!("https://www.google.com/search?{query}") }
 }
 fn page_title(url: &str) -> String {
     Url::parse(url)
@@ -143,19 +146,29 @@ fn build_page(window: &Window, size: PhysicalSize<u32>, url: &str) -> wry::Resul
         .build_as_child(window)
 }
 
-fn sync_ui(chrome: &WebView, tabs: &[Tab], active_id: u64, adblock_enabled: bool, blocked_count: u64) {
+fn sync_ui(
+    chrome: &WebView,
+    tabs: &[Tab],
+    active_id: u64,
+    adblock_enabled: bool,
+    blocked_count: u64,
+    session_restored: bool,
+    search_engine: &str,
+    dark_mode_override: bool,
+) {
     let snapshots: Vec<TabSnapshot> = tabs
         .iter()
         .map(|tab| TabSnapshot {
             id: tab.id,
             title: tab.title.clone(),
-            url: if tab.address_text.is_empty() { tab.url.clone() } else { tab.address_text.clone() },
+            url: tab.url.clone(),
         })
         .collect();
 
     if let Ok(json) = serde_json::to_string(&snapshots) {
+        let search_engine_json = serde_json::to_string(search_engine).unwrap();
         let script = format!(
-            "window.yamiSetState({{tabs:{json},activeId:{active_id},adBlockEnabled:{adblock_enabled},blockedCount:{blocked_count}}});"
+            "window.yamiSetState({{tabs:{json},activeId:{active_id},adBlockEnabled:{adblock_enabled},blockedCount:{blocked_count},sessionRestored:{session_restored},searchEngine:{search_engine_json},darkModeOverride:{dark_mode_override}}});"
         );
         let _ = chrome.evaluate_script(&script);
     }
@@ -204,7 +217,15 @@ fn main() -> wry::Result<()> {
     let mut active_id = 1;
     let mut next_id = 2;
     let mut menu_open = false;
-    sync_ui(&chrome, &tabs, active_id, adblock_enabled.load(Ordering::Relaxed), blocked_count.load(Ordering::Relaxed));
+    let mut session_restored = false;
+    let mut search_engine = "google".to_string();
+    let mut dark_mode_override = false;
+    sync_ui(
+        &chrome, &tabs, active_id,
+        adblock_enabled.load(Ordering::Relaxed),
+        blocked_count.load(Ordering::Relaxed),
+        session_restored, &search_engine, dark_mode_override,
+    );
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -250,7 +271,7 @@ fn main() -> wry::Result<()> {
                     "navigate" => {
                         if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == target_id) {
                             let entered = message.value.as_deref().unwrap_or_default().trim().to_string();
-                            let url = destination(&entered);
+                            let url = destination(&entered, &search_engine);
                             tab.title = page_title(&url);
                             tab.url = url.clone();
                             tab.address_text = entered;
@@ -305,17 +326,89 @@ fn main() -> wry::Result<()> {
                         adblock_enabled.store(enabled, Ordering::Relaxed);
                         save_adblock_setting(enabled);
                     }
+                    "set-search-engine" => {
+                        if let Some(value) = message.value.as_deref() {
+                            if ["google", "bing", "duckduckgo"].contains(&value) {
+                                search_engine = value.to_string();
+                            }
+                        }
+                    }
+                    "toggle-dark-mode" => {
+                        dark_mode_override = !dark_mode_override;
+                        if let Some(Some(webview)) = tabs.iter().find(|tab| tab.id == target_id).map(|tab| tab.webview.as_ref()) {
+                            let script = if dark_mode_override {
+                                "(()=>{let s=document.getElementById('yami-dark-mode');if(!s){s=document.createElement('style');s.id='yami-dark-mode';document.documentElement.appendChild(s)}s.textContent='html{color-scheme:dark!important}body{background:#111!important;color:#eee!important}body *{border-color:#444!important}';})();"
+                            } else {
+                                "document.getElementById('yami-dark-mode')?.remove();"
+                            };
+                            let _ = webview.evaluate_script(script);
+                        }
+                    }
+                    "reader-mode" => {
+                        if let Some(Some(webview)) = tabs.iter().find(|tab| tab.id == target_id).map(|tab| tab.webview.as_ref()) {
+                            let script = r#"(()=>{const old=document.getElementById('yami-reader-overlay');if(old){old.remove();return}const source=document.querySelector('article')||document.querySelector('main')||document.body;const clone=source.cloneNode(true);clone.querySelectorAll('script,style,nav,header,footer,aside,form,button,iframe,video,canvas,[aria-hidden=true]').forEach(n=>n.remove());const overlay=document.createElement('div');overlay.id='yami-reader-overlay';overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#101010;color:#eee;padding:48px max(24px,calc((100vw - 760px)/2));font:18px/1.8 Georgia,serif';const close=document.createElement('button');close.textContent='Close reader';close.style.cssText='position:sticky;top:0;float:right;padding:8px 14px;background:#292929;color:white;border:1px solid #555;border-radius:8px';close.onclick=()=>overlay.remove();const content=document.createElement('div');content.append(clone);overlay.append(close,content);document.body.append(overlay)})();"#;
+                            let _ = webview.evaluate_script(script);
+                        }
+                    }
+                    "picture-in-picture" => {
+                        if let Some(Some(webview)) = tabs.iter().find(|tab| tab.id == target_id).map(|tab| tab.webview.as_ref()) {
+                            let _ = webview.evaluate_script("(()=>{const v=[...document.querySelectorAll('video')].filter(x=>x.readyState>=2)[0];if(v&&document.pictureInPictureEnabled){v.requestPictureInPicture().catch(()=>{});}})();");
+                        }
+                    }
+                    "restore-session" => {
+                        if !session_restored {
+                            let urls: Vec<String> = message.value.as_deref()
+                                .and_then(|value| serde_json::from_str(value).ok())
+                                .unwrap_or_default();
+                            let urls: Vec<String> = urls.into_iter()
+                                .filter(|url| Url::parse(url).ok().is_some_and(|parsed| matches!(parsed.scheme(), "http" | "https")))
+                                .take(20).collect();
+                            if !urls.is_empty() {
+                                tabs.clear();
+                                for url in urls {
+                                    let id = next_id;
+                                    next_id += 1;
+                                    let mut tab = Tab {
+                                        id, title: page_title(&url), url: url.clone(),
+                                        address_text: String::new(), webview: None,
+                                    };
+                                    if let Ok(webview) = build_page(&window, window.inner_size(), &url) {
+                                        let blocked_proxy = proxy.clone();
+                                        if let Err(error) = adblock::install(
+                                            &webview, adblock_enabled.clone(),
+                                            move || { let _ = blocked_proxy.send_event(UserEvent::AdBlocked); },
+                                        ) { eprintln!("Ad blocker setup failed: {error}"); }
+                                        let _ = webview.load_url(&url);
+                                        tab.webview = Some(webview);
+                                    }
+                                    tabs.push(tab);
+                                }
+                                if let Some(first) = tabs.first() { active_id = first.id; }
+                            }
+                            session_restored = true;
+                        }
+                    }
                     "open-menu" => menu_open = true,
                     "close-menu" => menu_open = false,
                     _ => {}
                 }
 
                 set_active_visibility(&mut tabs, active_id, menu_open);
-                sync_ui(&chrome, &tabs, active_id, adblock_enabled.load(Ordering::Relaxed), blocked_count.load(Ordering::Relaxed));
+                sync_ui(
+                    &chrome, &tabs, active_id,
+                    adblock_enabled.load(Ordering::Relaxed),
+                    blocked_count.load(Ordering::Relaxed),
+                    session_restored, &search_engine, dark_mode_override,
+                );
             }
             Event::UserEvent(UserEvent::AdBlocked) => {
                 blocked_count.fetch_add(1, Ordering::Relaxed);
-                sync_ui(&chrome, &tabs, active_id, adblock_enabled.load(Ordering::Relaxed), blocked_count.load(Ordering::Relaxed));
+                sync_ui(
+                    &chrome, &tabs, active_id,
+                    adblock_enabled.load(Ordering::Relaxed),
+                    blocked_count.load(Ordering::Relaxed),
+                    session_restored, &search_engine, dark_mode_override,
+                );
             }
             Event::WindowEvent {
                 event: WindowEvent::Resized(size),
