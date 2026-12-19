@@ -45,10 +45,30 @@ body{position:relative}
 #home-search{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#fff;font:14px "Segoe UI",sans-serif}
 #home-search::placeholder{color:#88849c}
 .home-hint{margin-top:18px;color:#6f6b81;font-size:11px;letter-spacing:.5px}
-.quick-links{display:flex;justify-content:center;gap:10px;margin-top:28px;flex-wrap:wrap}
-.quick-link{display:flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid #303030;border-radius:12px;background:#11111199;color:#aaa;cursor:pointer}
+.quick-links-wrap{margin-top:28px}
+.quick-links-head{display:flex;justify-content:center;align-items:center;gap:12px;margin-bottom:10px;color:#888;font-size:11px}
+.manage-shortcuts{border:1px solid #333;border-radius:8px;background:#111;color:#aaa;padding:5px 9px;font:11px "Segoe UI",sans-serif;cursor:pointer}
+.manage-shortcuts:hover{border-color:#888;color:#fff}
+.quick-links{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.quick-link{display:flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid #303030;border-radius:12px;background:#111;color:#ddd;cursor:pointer}
 .quick-link:hover{border-color:#777;color:#fff;background:#222}
-.quick-dot{width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 10px #fff}
+.quick-dot{width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 8px #fff}
+.shortcut-editor{position:fixed;z-index:10;inset:0;display:none;align-items:center;justify-content:center;padding:20px;background:#000b;backdrop-filter:blur(8px)}
+.shortcut-editor.open{display:flex}
+.shortcut-panel{width:min(420px,100%);padding:22px;border:1px solid #444;border-radius:16px;background:#111;box-shadow:0 20px 70px #000b;text-align:left}
+.shortcut-panel h2{margin:0 0 6px;color:#fff;font-size:18px}
+.shortcut-panel p{margin:0 0 18px;color:#999;font-size:12px}
+.shortcut-form{display:grid;gap:9px;margin-bottom:18px}
+.shortcut-form input{width:100%;height:38px;padding:0 11px;border:1px solid #444;border-radius:9px;background:#1b1b1b;color:#fff;outline:none}
+.shortcut-form input:focus{border-color:#aaa}
+.shortcut-form button,.shortcut-done{height:36px;border:1px solid #666;border-radius:9px;background:#eee;color:#111;font-weight:600;cursor:pointer}
+.shortcut-items{display:grid;gap:7px;max-height:220px;overflow:auto;margin-bottom:16px}
+.shortcut-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #303030;border-radius:9px;background:#191919}
+.shortcut-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eee}
+.shortcut-row small{display:block;color:#888;font-size:10px}
+.shortcut-remove{width:27px;height:27px;border:0;border-radius:7px;background:#292929;color:#fff;cursor:pointer}
+.shortcut-remove:hover{background:#555}
+.shortcut-done{width:100%;background:#222;color:#fff;border-color:#555}
 @media(max-width:640px){.tab{min-width:92px;padding:0 7px}.brand{display:none}.toolbar{gap:4px;padding:0 8px}.toolbar-right{display:none}.moon-mark{width:88px;height:88px}.wordmark{font-size:34px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -89,14 +109,26 @@ body{position:relative}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5" stroke-linecap="round"/></svg>
       <input id="home-search" autocomplete="off" spellcheck="false" placeholder="Search the web or enter an address">
     </form>
-    <div class="quick-links">
-      <button class="quick-link" data-url="https://www.youtube.com"><span class="quick-dot"></span>YouTube</button>
-      <button class="quick-link" data-url="https://github.com"><span class="quick-dot"></span>GitHub</button>
-      <button class="quick-link" data-url="https://mail.google.com"><span class="quick-dot"></span>Gmail</button>
+    <div class="quick-links-wrap">
+      <div class="quick-links-head">SHORTCUTS <button class="manage-shortcuts" id="manage-shortcuts" type="button">จัดการ</button></div>
+      <div class="quick-links" id="quick-links"></div>
     </div>
     <div class="home-hint">A little quieter. A little faster.</div>
   </div>
 </section>
+<div class="shortcut-editor" id="shortcut-editor" role="dialog" aria-modal="true" aria-labelledby="shortcut-title">
+  <div class="shortcut-panel">
+    <h2 id="shortcut-title">จัดการทางลัด</h2>
+    <p>เพิ่มเว็บไซต์ที่ใช้บ่อย หรือลบทางลัดที่ไม่ต้องการได้</p>
+    <form class="shortcut-form" id="shortcut-form">
+      <input id="shortcut-name" maxlength="24" placeholder="ชื่อ เช่น YouTube" required>
+      <input id="shortcut-url" type="text" maxlength="500" placeholder="URL เช่น https://youtube.com" required>
+      <button type="submit">เพิ่มทางลัด</button>
+    </form>
+    <div class="shortcut-items" id="shortcut-items"></div>
+    <button class="shortcut-done" id="shortcut-done" type="button">เสร็จสิ้น</button>
+  </div>
+</div>
 <script>
 (() => {
   const send = (command, id, value) => window.ipc.postMessage(JSON.stringify({command,id,value}));
@@ -104,6 +136,101 @@ body{position:relative}
   const newTabButton = document.getElementById("new-tab");
   const address = document.getElementById("address");
   const home = document.getElementById("home");
+  const quickLinks = document.getElementById("quick-links");
+  const shortcutEditor = document.getElementById("shortcut-editor");
+  const shortcutItems = document.getElementById("shortcut-items");
+  const defaultShortcuts = [
+    {name:"YouTube",url:"https://www.youtube.com"},
+    {name:"GitHub",url:"https://github.com"},
+    {name:"Gmail",url:"https://mail.google.com"}
+  ];
+  let shortcuts;
+  try {
+    const saved = JSON.parse(localStorage.getItem("yami.shortcuts") || "null");
+    shortcuts = Array.isArray(saved) ? saved.filter(item =>
+      item && typeof item.name === "string" && typeof item.url === "string"
+      && /^https?:\\/\\//i.test(item.url)
+    ).slice(0,24) : defaultShortcuts.slice();
+  } catch (_) { shortcuts = defaultShortcuts.slice(); }
+
+  function saveShortcuts() {
+    localStorage.setItem("yami.shortcuts", JSON.stringify(shortcuts));
+  }
+  function renderShortcuts() {
+    quickLinks.replaceChildren();
+    for (const shortcut of shortcuts) {
+      const button = document.createElement("button");
+      button.className = "quick-link";
+      button.type = "button";
+      const dot = document.createElement("span");
+      dot.className = "quick-dot";
+      const label = document.createElement("span");
+      label.textContent = shortcut.name;
+      button.append(dot,label);
+      button.title = shortcut.url;
+      button.addEventListener("click", () => send("navigate",state.activeId,shortcut.url));
+      quickLinks.append(button);
+    }
+    if (!shortcuts.length) {
+      const empty = document.createElement("span");
+      empty.style.color = "#888";
+      empty.style.fontSize = "12px";
+      empty.textContent = "ยังไม่มีทางลัด — กดจัดการเพื่อเพิ่มเว็บไซต์";
+      quickLinks.append(empty);
+    }
+    renderShortcutEditor();
+  }
+  function renderShortcutEditor() {
+    shortcutItems.replaceChildren();
+    shortcuts.forEach((shortcut,index) => {
+      const row = document.createElement("div");
+      row.className = "shortcut-row";
+      const label = document.createElement("span");
+      label.textContent = shortcut.name;
+      const url = document.createElement("small");
+      url.textContent = shortcut.url;
+      label.append(url);
+      const remove = document.createElement("button");
+      remove.className = "shortcut-remove";
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.title = "ลบทางลัด " + shortcut.name;
+      remove.setAttribute("aria-label",remove.title);
+      remove.addEventListener("click",() => {
+        shortcuts.splice(index,1);
+        saveShortcuts();
+        renderShortcuts();
+      });
+      row.append(label,remove);
+      shortcutItems.append(row);
+    });
+  }
+  document.getElementById("manage-shortcuts").addEventListener("click",() => {
+    renderShortcutEditor();
+    shortcutEditor.classList.add("open");
+    document.getElementById("shortcut-name").focus();
+  });
+  document.getElementById("shortcut-done").addEventListener("click",() => shortcutEditor.classList.remove("open"));
+  shortcutEditor.addEventListener("click",event => {
+    if(event.target===shortcutEditor) shortcutEditor.classList.remove("open");
+  });
+  document.getElementById("shortcut-form").addEventListener("submit",event => {
+    event.preventDefault();
+    const name=document.getElementById("shortcut-name").value.trim();
+    let rawUrl=document.getElementById("shortcut-url").value.trim();
+    if(!name||!rawUrl||shortcuts.length>=24)return;
+    if(!/^https?:\\/\\//i.test(rawUrl)) rawUrl="https://"+rawUrl;
+    try {
+      const parsed=new URL(rawUrl);
+      if(!["http:","https:"].includes(parsed.protocol))return;
+      shortcuts.push({name,url:parsed.href});
+      saveShortcuts();
+      renderShortcuts();
+      event.target.reset();
+      document.getElementById("shortcut-name").focus();
+    } catch (_) {}
+  });
+  renderShortcuts();
   let state = {tabs:[],activeId:1};
 
   function renderTabs(){
