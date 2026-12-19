@@ -379,7 +379,7 @@ fn main() -> wry::Result<()> {
         &chrome, &tabs, active_id,
         adblock_enabled.load(Ordering::Relaxed),
         blocked_count.load(Ordering::Relaxed),
-        session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
+        session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine, &filter_engine,
     );
 
     event_loop.run(move |event, _, control_flow| {
@@ -600,7 +600,7 @@ fn main() -> wry::Result<()> {
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
                     blocked_count.load(Ordering::Relaxed),
-                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status,
+                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
                 );
             }
             Event::UserEvent(UserEvent::AdBlocked) => {
@@ -609,7 +609,7 @@ fn main() -> wry::Result<()> {
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
                     blocked_count.load(Ordering::Relaxed),
-                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status,
+                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
                 );
             }
             Event::UserEvent(UserEvent::DownloadUpdated(update)) => {
@@ -623,7 +623,7 @@ fn main() -> wry::Result<()> {
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
                     blocked_count.load(Ordering::Relaxed),
-                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status,
+                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
                 );
             }
             Event::UserEvent(UserEvent::FilterListsUpdated(status)) => {
@@ -632,7 +632,7 @@ fn main() -> wry::Result<()> {
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
                     blocked_count.load(Ordering::Relaxed),
-                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status,
+                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
                 );
             }
             Event::WindowEvent {
