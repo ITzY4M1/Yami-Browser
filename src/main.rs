@@ -379,7 +379,7 @@ fn main() -> wry::Result<()> {
         &chrome, &tabs, active_id,
         adblock_enabled.load(Ordering::Relaxed),
         blocked_count.load(Ordering::Relaxed),
-        session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine, &filter_engine,
+        session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
     );
 
     event_loop.run(move |event, _, control_flow| {
