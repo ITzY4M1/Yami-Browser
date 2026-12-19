@@ -7,7 +7,11 @@ use url::Url;
 use webview2_com::{
     take_pwstr,
     WebResourceRequestedEventHandler,
-    Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+    Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_22,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+        COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT,
+    },
 };
 use windows::{
     core::HSTRING,
@@ -55,6 +59,9 @@ pub fn install(
     on_blocked: impl Fn() + 'static,
 ) -> Result<(), String> {
     let core = webview.webview();
+    let core22 = core
+        .cast::<ICoreWebView2_22>()
+        .map_err(|error| format!("WebView2 runtime does not support cross-origin request filtering: {error}"))?;
     let environment = webview.environment();
 
     for domain in BLOCKED_HOSTS {
@@ -65,9 +72,10 @@ pub fn install(
         ] {
             let filter = HSTRING::from(pattern);
             unsafe {
-                core.AddWebResourceRequestedFilter(
+                core22.AddWebResourceRequestedFilterWithRequestSourceKinds(
                     &filter,
                     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT,
                 )
             }
             .map_err(|error| format!("Failed to add ad-block filter: {error}"))?;
