@@ -274,7 +274,7 @@ body{position:relative}
     if(editingIndex===null && shortcuts.length>=24){
       showShortcutStatus("You can save up to 24 shortcuts.",true);return;
     }
-    if(!/^https?:\\/\\//i.test(rawUrl)) rawUrl="https://"+rawUrl;
+    if(!rawUrl.toLowerCase().startsWith("http://") && !rawUrl.toLowerCase().startsWith("https://")) rawUrl="https://"+rawUrl;
     try {
       const parsed=new URL(rawUrl);
       if(!["http:","https:"].includes(parsed.protocol)||!parsed.hostname){
