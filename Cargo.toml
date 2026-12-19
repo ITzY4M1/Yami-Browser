@@ -6,6 +6,9 @@ description = "A lightweight Windows browser shell built with Rust and WebView2"
 license = "MIT"
 repository = "https://github.com/johnverycool02-cyber/Yami-Browser"
 
+[build-dependencies]
+winres = "0.1"
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
