@@ -433,13 +433,6 @@ body{position:relative}
       for(const [iconText,text,action] of actions){const button=document.createElement("button");button.className="menu-item";button.type="button";button.textContent=iconText+"  "+text;button.addEventListener("click",action);popoverContent.append(button);}
       const separator=document.createElement("div");separator.className="menu-separator";popoverContent.append(separator);
       const note=document.createElement("div");note.className="popover-note";note.textContent="Yami Browser · Early access";popoverContent.append(note);
-    }else{
-      const back=document.createElement("button");back.className="menu-item";back.type="button";back.textContent="‹  Back to menu";back.addEventListener("click",()=>renderPopover("menu"));popoverContent.append(back);
-      if(mode==="history"){
-        const clear=document.createElement("button");clear.className="menu-item";clear.type="button";clear.textContent="Clear browsing history";
-        clear.addEventListener("click",()=>{historyItems=[];persistHistory();renderPopover("history");});popoverContent.append(clear);
-      }
-      popoverContent.append(renderSavedList(mode==="bookmarks"?bookmarks:historyItems,mode));
     }else if(mode==="settings"){
       const row=document.createElement("label");row.className="settings-row";
       const label=document.createElement("span");label.textContent="Default search engine";
@@ -480,6 +473,13 @@ body{position:relative}
         makeAction("Pause","download-pause");makeAction("Resume","download-resume");makeAction("Cancel","download-cancel");makeAction("Show folder","download-open-folder");
         card.append(name,status,progress,size,actions);popoverContent.append(card);
       }
+    }else{
+      const back=document.createElement("button");back.className="menu-item";back.type="button";back.textContent="‹  Back to menu";back.addEventListener("click",()=>renderPopover("menu"));popoverContent.append(back);
+      if(mode==="history"){
+        const clear=document.createElement("button");clear.className="menu-item";clear.type="button";clear.textContent="Clear browsing history";
+        clear.addEventListener("click",()=>{historyItems=[];persistHistory();renderPopover("history");});popoverContent.append(clear);
+      }
+      popoverContent.append(renderSavedList(mode==="bookmarks"?bookmarks:historyItems,mode));
     }
   }
   bookmarkButton.addEventListener("click",addBookmark);
