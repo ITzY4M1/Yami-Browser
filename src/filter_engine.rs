@@ -4,7 +4,9 @@ use adblock::{
     Engine,
 };
 use serde::Serialize;
+use url::Url;
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::RwLock,
     time::{SystemTime, UNIX_EPOCH},
@@ -26,6 +28,7 @@ pub struct FilterStatus {
 pub struct FilterEngine {
     engine: RwLock<Engine>,
     status: RwLock<FilterStatus>,
+    whitelist: RwLock<HashSet<String>>,
 }
 
 fn cache_directory() -> PathBuf {
@@ -79,9 +82,17 @@ impl FilterEngine {
             updating: false,
             error: None,
         };
+        let whitelist = std::fs::read_to_string(cache_directory().join("whitelist.txt"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim)
+            .filter(|host| !host.is_empty())
+            .map(str::to_string)
+            .collect();
         Self {
             engine: RwLock::new(compile_engine(&easylist, &easyprivacy)),
             status: RwLock::new(status),
+            whitelist: RwLock::new(whitelist),
         }
     }
 
@@ -100,7 +111,38 @@ impl FilterEngine {
             })
     }
 
+    pub fn is_whitelisted(&self, url: &str) -> bool {
+        let Some(host) = Url::parse(url).ok().and_then(|parsed| parsed.host_str().map(str::to_string)) else {
+            return false;
+        };
+        self.whitelist.read().expect("whitelist lock poisoned").contains(&host)
+    }
+
+    pub fn toggle_whitelist(&self, url: &str) -> Result<bool, String> {
+        let host = Url::parse(url)
+            .ok()
+            .and_then(|parsed| parsed.host_str().map(str::to_string))
+            .ok_or_else(|| "This page does not have a valid website address.".to_string())?;
+        let mut whitelist = self.whitelist.write().expect("whitelist lock poisoned");
+        let enabled = if whitelist.remove(&host) {
+            false
+        } else {
+            whitelist.insert(host);
+            true
+        };
+        let mut hosts: Vec<_> = whitelist.iter().cloned().collect();
+        hosts.sort();
+        std::fs::create_dir_all(cache_directory())
+            .map_err(|error| format!("Could not save site exceptions: {error}"))?;
+        std::fs::write(cache_directory().join("whitelist.txt"), hosts.join("\n"))
+            .map_err(|error| format!("Could not save site exceptions: {error}"))?;
+        Ok(enabled)
+    }
+
     pub fn should_block(&self, url: &str, source_url: &str, request_type: &str) -> bool {
+        if self.is_whitelisted(source_url) {
+            return false;
+        }
         let Ok(request) = Request::new(url, source_url, request_type, "get") else {
             return false;
         };
