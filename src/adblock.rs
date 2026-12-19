@@ -1,14 +1,13 @@
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, Ordering},
     Arc,
 };
 
 use url::Url;
 use webview2_com::{
     take_pwstr,
-    Microsoft::Web::WebView2::Win32::{
-        WebResourceRequestedEventHandler, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-    },
+    WebResourceRequestedEventHandler,
+    Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
 };
 use windows::{
     core::HSTRING,
