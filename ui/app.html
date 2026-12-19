@@ -5,50 +5,50 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yami Browser</title>
 <style>
-:root{color-scheme:dark;--bg:#08090e;--panel:#11121b;--panel2:#171824;--line:#29283a;--text:#f4f1ff;--muted:#9794aa;--purple:#a995ff;--purple2:#7662d8}
+:root{color-scheme:dark;--bg:#050505;--panel:#101010;--panel2:#181818;--line:#303030;--text:#f5f5f5;--muted:#a0a0a0;--purple:#ffffff;--purple2:#bdbdbd}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px "Segoe UI",Arial,sans-serif}
 body{position:relative}
 #stars{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:auto;opacity:.9;cursor:crosshair}
 .chrome{position:relative;z-index:2}
-.tabs{height:42px;display:flex;align-items:end;gap:5px;padding:5px 10px 0;background:#0d0e15;border-bottom:1px solid #242333}
+.tabs{height:42px;display:flex;align-items:end;gap:5px;padding:5px 10px 0;background:#090909;border-bottom:1px solid #292929}
 .tab-list{display:flex;align-items:end;gap:5px;min-width:0;max-width:calc(100% - 55px);flex:0 1 auto;height:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.tab-list::-webkit-scrollbar{display:none}.tabs::after{content:"";flex:1}
-.tab{height:34px;min-width:120px;max-width:220px;display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid transparent;border-radius:9px 9px 0 0;background:#141520;color:#aaa7bc;cursor:pointer;user-select:none}
-.tab.active{background:#202030;border-color:#34314a;border-bottom-color:#202030;color:#fff}
+.tab{height:34px;min-width:120px;max-width:220px;display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid transparent;border-radius:9px 9px 0 0;background:#151515;color:#aaa;cursor:pointer;user-select:none}
+.tab.active{background:#242424;border-color:#444;border-bottom-color:#242424;color:#fff}
 .tab .tab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left}
 .tab .close{width:20px;height:20px;border:0;border-radius:6px;background:transparent;color:#9c98ae;cursor:pointer;font-size:15px}
-.tab .close:hover{background:#383448;color:white}
+.tab .close:hover{background:#444;color:white}
 .add-tab{width:30px;height:29px;flex:none;border:0;border-radius:8px;background:transparent;color:#d9d4ec;font-size:21px;cursor:pointer}
-.add-tab:hover,.window-action:hover{background:#29283a}
-.toolbar{height:62px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#14151f;border-bottom:1px solid #29283a}
+.add-tab:hover,.window-action:hover{background:#303030}
+.toolbar{height:62px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#121212;border-bottom:1px solid #303030}
 .brand{width:34px;display:flex;align-items:center;justify-content:center;margin-right:3px}
 .brand svg{width:27px;height:27px}
 .tool{width:34px;height:34px;flex:none;border:0;border-radius:10px;background:transparent;color:#d7d2e7;font-size:18px;cursor:pointer}
-.tool:hover{background:#29283a}
+.tool:hover{background:#303030}
 .tool:disabled{opacity:.35;cursor:default}
-.address-wrap{height:40px;display:flex;align-items:center;gap:9px;flex:1;min-width:80px;padding:0 13px;border:1px solid #37354c;border-radius:13px;background:#1c1d29;transition:border-color .15s,box-shadow .15s}
-.address-wrap:focus-within{border-color:#9380ef;box-shadow:0 0 0 3px #8c78e51c}
-.address-wrap .lock{color:#a49abf;font-size:13px}
+.address-wrap{height:40px;display:flex;align-items:center;gap:9px;flex:1;min-width:80px;padding:0 13px;border:1px solid #404040;border-radius:13px;background:#1c1c1c;transition:border-color .15s,box-shadow .15s}
+.address-wrap:focus-within{border-color:#d0d0d0;box-shadow:0 0 0 3px #ffffff18}
+.address-wrap .lock{color:#bdbdbd;font-size:13px}
 #address{width:100%;border:0;outline:0;background:transparent;color:#f5f2ff;font:13px "Segoe UI",sans-serif}
 #address::placeholder{color:#858198}
 .toolbar-right{display:flex;align-items:center;gap:4px}
 .window-action{width:32px;height:32px;border:0;border-radius:9px;background:transparent;color:#aaa6bb;cursor:pointer}
 .home{position:absolute;z-index:1;inset:104px 0 0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:transparent;pointer-events:none}
 .home-inner{position:relative;z-index:1;width:min(640px,calc(100% - 40px));margin-top:-28px;text-align:center;pointer-events:auto}
-.moon-mark{width:116px;height:116px;margin:0 auto 20px;filter:drop-shadow(0 0 24px #9c88ff45)}
+.moon-mark{width:150px;height:150px;margin:0 auto 20px;filter:drop-shadow(0 0 24px #ffffff25)}
 .wordmark{font-size:42px;font-weight:650;letter-spacing:1.2px;color:#f5f2ff}
 .wordmark span{color:var(--purple)}
 .tagline{margin-top:8px;color:#8e8aa5;font-size:12px;letter-spacing:3.5px;text-transform:uppercase}
-.search{height:54px;display:flex;align-items:center;gap:12px;margin:34px auto 0;padding:0 18px;border:1px solid #353149;border-radius:17px;background:#171824d9;box-shadow:0 12px 44px #0006;transition:border-color .15s,box-shadow .15s}
-.search:focus-within{border-color:#8f7ae9;box-shadow:0 0 0 3px #8f7ae91c,0 12px 44px #0006}
+.search{height:54px;display:flex;align-items:center;gap:12px;margin:34px auto 0;padding:0 18px;border:1px solid #353149;border-radius:17px;background:#171717d9;box-shadow:0 12px 44px #0006;transition:border-color .15s,box-shadow .15s}
+.search:focus-within{border-color:#d0d0d0;box-shadow:0 0 0 3px #ffffff18,0 12px 44px #0006}
 .search svg{width:19px;height:19px;color:#a69acb;flex:none}
 #home-search{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#fff;font:14px "Segoe UI",sans-serif}
 #home-search::placeholder{color:#88849c}
 .home-hint{margin-top:18px;color:#6f6b81;font-size:11px;letter-spacing:.5px}
 .quick-links{display:flex;justify-content:center;gap:10px;margin-top:28px;flex-wrap:wrap}
-.quick-link{display:flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid #28273a;border-radius:12px;background:#11121b99;color:#aaa6bc;cursor:pointer}
-.quick-link:hover{border-color:#5b4c91;color:#eeeaff;background:#1a1928}
-.quick-dot{width:7px;height:7px;border-radius:50%;background:#a28af6;box-shadow:0 0 10px #a28af6}
+.quick-link{display:flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid #303030;border-radius:12px;background:#11111199;color:#aaa;cursor:pointer}
+.quick-link:hover{border-color:#777;color:#fff;background:#222}
+.quick-dot{width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 10px #fff}
 @media(max-width:640px){.tab{min-width:92px;padding:0 7px}.brand{display:none}.toolbar{gap:4px;padding:0 8px}.toolbar-right{display:none}.moon-mark{width:88px;height:88px}.wordmark{font-size:34px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -61,7 +61,7 @@ body{position:relative}
   </div>
   <div class="toolbar">
     <div class="brand" title="Yami Browser">
-      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M22.9 3.6A13.5 13.5 0 1 0 28.4 22 11.7 11.7 0 0 1 22.9 3.6Z" fill="#B8A8FF"/><path d="M7.2 23.4c3.9 3.2 9.8 2.9 13.4-.7" stroke="#F4F0FF" stroke-width="1.3" stroke-linecap="round" opacity=".8"/></svg>
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M22.9 3.6A13.5 13.5 0 1 0 28.4 22 11.7 11.7 0 0 1 22.9 3.6Z" fill="#B8A8FF"/><path d="M7.2 23.4c3.9 3.2 9.8 2.9 13.4-.7" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round" opacity=".8"/></svg>
     </div>
     <button class="tool" data-command="back" title="Back" aria-label="Back">‹</button>
     <button class="tool" data-command="forward" title="Forward" aria-label="Forward">›</button>
@@ -80,10 +80,10 @@ body{position:relative}
 <section class="home" id="home">
   <div class="home-inner">
     <svg class="moon-mark" viewBox="0 0 128 128" fill="none" aria-label="Yami crescent moon">
-      <defs><linearGradient id="moonGradient" x1="22" y1="18" x2="104" y2="112" gradientUnits="userSpaceOnUse"><stop stop-color="#E5DFFF"/><stop offset=".48" stop-color="#B7A6FF"/><stop offset="1" stop-color="#7864D8"/></linearGradient></defs>
+      <defs><linearGradient id="moonGradient" x1="22" y1="18" x2="104" y2="112" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF"/><stop offset=".48" stop-color="#D8D8D8"/><stop offset="1" stop-color="#888888"/></linearGradient></defs>
       <path d="M88.8 13.8A51.8 51.8 0 1 0 114 93.4 45 45 0 0 1 88.8 13.8Z" fill="url(#moonGradient)"/>
-      <path d="m95 21 2.4 6.6L104 30l-6.6 2.4L95 39l-2.4-6.6L86 30l6.6-2.4L95 21Z" fill="#F7F4FF"/>
-      <circle cx="25" cy="31" r="2.2" fill="#D9D0FF"/><circle cx="111" cy="56" r="1.8" fill="#D9D0FF"/><circle cx="45" cy="112" r="1.6" fill="#D9D0FF"/>
+      <path d="m95 21 2.4 6.6L104 30l-6.6 2.4L95 39l-2.4-6.6L86 30l6.6-2.4L95 21Z" fill="#FFFFFF"/>
+      <circle cx="25" cy="31" r="2.2" fill="#E8E8E8"/><circle cx="111" cy="56" r="1.8" fill="#E8E8E8"/><circle cx="45" cy="112" r="1.6" fill="#E8E8E8"/>
     </svg>
     <form class="search" id="home-form">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5" stroke-linecap="round"/></svg>
@@ -101,6 +101,7 @@ body{position:relative}
 (() => {
   const send = (command, id, value) => window.ipc.postMessage(JSON.stringify({command,id,value}));
   const tabList = document.getElementById("tab-list");
+  const newTabButton = document.getElementById("new-tab");
   const address = document.getElementById("address");
   const home = document.getElementById("home");
   let state = {tabs:[],activeId:1};
