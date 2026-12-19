@@ -10,7 +10,10 @@ use tao::{
     window::{Window, WindowBuilder},
 };
 use std::{
+    cell::RefCell,
+    collections::HashMap,
     path::PathBuf,
+    rc::Rc,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc,
@@ -557,7 +560,7 @@ fn main() -> wry::Result<()> {
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
                     blocked_count.load(Ordering::Relaxed),
-                    session_restored, &search_engine, dark_mode_override,
+                    session_restored, &search_engine, dark_mode_override, &downloads,
                 );
             }
             Event::UserEvent(UserEvent::AdBlocked) => {
@@ -566,7 +569,21 @@ fn main() -> wry::Result<()> {
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
                     blocked_count.load(Ordering::Relaxed),
-                    session_restored, &search_engine, dark_mode_override,
+                    session_restored, &search_engine, dark_mode_override, &downloads,
+                );
+            }
+            Event::UserEvent(UserEvent::DownloadUpdated(update)) => {
+                if let Some(existing) = downloads.iter_mut().find(|item| item.id == update.id) {
+                    *existing = update;
+                } else {
+                    downloads.insert(0, update);
+                }
+                downloads.truncate(100);
+                sync_ui(
+                    &chrome, &tabs, active_id,
+                    adblock_enabled.load(Ordering::Relaxed),
+                    blocked_count.load(Ordering::Relaxed),
+                    session_restored, &search_engine, dark_mode_override, &downloads,
                 );
             }
             Event::WindowEvent {
