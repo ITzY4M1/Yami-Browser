@@ -71,6 +71,27 @@ body{position:relative}
 .shortcut-done{width:100%;background:#222;color:#fff;border-color:#555}
 @media(max-width:640px){.tab{min-width:92px;padding:0 7px}.brand{display:none}.toolbar{gap:4px;padding:0 8px}.toolbar-right{display:none}.moon-mark{width:88px;height:88px}.wordmark{font-size:34px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Bookmark and browser menu popovers */
+.toolbar-right{position:relative}
+.window-action{font-size:19px}
+#bookmark-button.saved{color:#fff}
+.browser-popover{position:absolute;right:0;top:42px;z-index:30;width:300px;max-height:420px;overflow:auto;padding:12px;border:1px solid #3b3b3b;border-radius:13px;background:#141414;box-shadow:0 18px 50px #000b;display:none}
+.browser-popover.open{display:block}
+.popover-heading{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 10px;color:#fff;font-weight:650}
+.popover-close{border:0;background:transparent;color:#aaa;font-size:18px;cursor:pointer}
+.popover-empty{padding:16px 8px;color:#888;text-align:center;font-size:12px}
+.saved-row{display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px}
+.saved-row:hover{background:#252525}
+.saved-open{flex:1;min-width:0;border:0;background:transparent;color:#eee;text-align:left;cursor:pointer;overflow:hidden}
+.saved-open strong,.saved-open small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.saved-open small{margin-top:3px;color:#888;font-size:10px}
+.saved-remove{width:26px;height:26px;border:0;border-radius:7px;background:#292929;color:#ddd;cursor:pointer}
+.menu-item{display:flex;width:100%;align-items:center;gap:10px;padding:10px;border:0;border-radius:8px;background:transparent;color:#eee;text-align:left;cursor:pointer;font:13px "Segoe UI",sans-serif}
+.menu-item:hover{background:#292929}
+.menu-separator{height:1px;margin:6px 2px;background:#333}
+.popover-note{padding:8px;color:#888;font-size:11px}
+
 </style>
 </head>
 <body>
@@ -92,8 +113,11 @@ body{position:relative}
       <input id="address" autocomplete="off" spellcheck="false" placeholder="Search Google or enter a URL">
     </div>
     <div class="toolbar-right">
-      <button class="window-action" title="Bookmarks" aria-label="Bookmarks">☆</button>
-      <button class="window-action" title="More options" aria-label="More options">⋯</button>
+      <button class="window-action" id="bookmark-button" title="Bookmark this page" aria-label="Bookmark this page">☆</button>
+      <button class="window-action" id="more-button" title="More options" aria-label="More options">⋮</button>
+      <div class="browser-popover" id="browser-popover" role="dialog" aria-label="Browser menu">
+        <div id="popover-content"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -299,6 +323,102 @@ body{position:relative}
   document.getElementById("shortcut-form").addEventListener("input",()=>showShortcutStatus(""));
   renderShortcuts();
   let state = {tabs:[],activeId:1};
+  const bookmarkButton=document.getElementById("bookmark-button");
+  const moreButton=document.getElementById("more-button");
+  const browserPopover=document.getElementById("browser-popover");
+  const popoverContent=document.getElementById("popover-content");
+  let popoverMode="menu";
+  let bookmarks=[];
+  let historyItems=[];
+  try {
+    const stored=JSON.parse(localStorage.getItem("yami.bookmarks")||"[]");
+    if(Array.isArray(stored)) bookmarks=stored.filter(item=>item&&typeof item.url==="string"&&typeof item.title==="string").slice(0,500);
+  } catch (_) {}
+  try {
+    const stored=JSON.parse(localStorage.getItem("yami.history")||"[]");
+    if(Array.isArray(stored)) historyItems=stored.filter(item=>item&&typeof item.url==="string"&&typeof item.title==="string").slice(0,500);
+  } catch (_) {}
+  const activeTab=()=>state.tabs.find(tab=>tab.id===state.activeId);
+  const currentUrl=()=>activeTab()?.url||"";
+  const currentTitle=()=>activeTab()?.title||currentUrl();
+  const persistBookmarks=()=>{try{localStorage.setItem("yami.bookmarks",JSON.stringify(bookmarks));}catch(_){ }};
+  const persistHistory=()=>{try{localStorage.setItem("yami.history",JSON.stringify(historyItems));}catch(_){ }};
+  function updateBookmarkButton(){
+    const saved=!!currentUrl()&&bookmarks.some(item=>item.url===currentUrl());
+    bookmarkButton.classList.toggle("saved",saved);
+    bookmarkButton.textContent=saved?"★":"☆";
+    bookmarkButton.title=saved?"Remove bookmark":"Bookmark this page";
+    bookmarkButton.setAttribute("aria-label",bookmarkButton.title);
+  }
+  function addBookmark(){
+    const url=currentUrl();
+    if(!url)return;
+    const existing=bookmarks.findIndex(item=>item.url===url);
+    if(existing>=0)bookmarks.splice(existing,1);
+    else bookmarks.unshift({title:currentTitle(),url});
+    persistBookmarks();updateBookmarkButton();
+    if(browserPopover.classList.contains("open")&&popoverMode==="bookmarks")renderPopover("bookmarks");
+  }
+  function renderSavedList(items,kind){
+    const list=document.createElement("div");
+    if(!items.length){
+      const empty=document.createElement("div");empty.className="popover-empty";
+      empty.textContent=kind==="bookmarks"?"No bookmarks yet.":"No browsing history yet.";
+      list.append(empty);return list;
+    }
+    for(const item of items){
+      const row=document.createElement("div");row.className="saved-row";
+      const open=document.createElement("button");open.className="saved-open";open.type="button";
+      const title=document.createElement("strong");title.textContent=item.title||item.url;
+      const url=document.createElement("small");url.textContent=item.url;
+      open.append(title,url);open.addEventListener("click",()=>{send("navigate",state.activeId,item.url);closePopover();});
+      row.append(open);
+      if(kind==="bookmarks"){
+        const remove=document.createElement("button");remove.className="saved-remove";remove.type="button";remove.textContent="×";remove.title="Remove bookmark";
+        remove.addEventListener("click",()=>{bookmarks=bookmarks.filter(entry=>entry.url!==item.url);persistBookmarks();renderPopover("bookmarks");updateBookmarkButton();});
+        row.append(remove);
+      }
+      list.append(row);
+    }
+    return list;
+  }
+  function closePopover(){browserPopover.classList.remove("open");}
+  function renderPopover(mode){
+    popoverMode=mode;popoverContent.replaceChildren();
+    const heading=document.createElement("div");heading.className="popover-heading";
+    const label=document.createElement("span");label.textContent=mode==="menu"?"Yami Browser":mode==="bookmarks"?"Bookmarks":"History";
+    const close=document.createElement("button");close.className="popover-close";close.type="button";close.textContent="×";close.setAttribute("aria-label","Close menu");close.addEventListener("click",closePopover);
+    heading.append(label,close);popoverContent.append(heading);
+    if(mode==="menu"){
+      const actions=[
+        ["☆","Show bookmarks",()=>renderPopover("bookmarks")],
+        ["◷","Show history",()=>renderPopover("history")],
+        ["＋","New tab",()=>{send("new-tab");closePopover();}],
+        ["⌂","Home",()=>{send("home",state.activeId);closePopover();}],
+        ["↻","Reload page",()=>{send("reload",state.activeId);closePopover();}]
+      ];
+      for(const [iconText,text,action] of actions){const button=document.createElement("button");button.className="menu-item";button.type="button";button.textContent=iconText+"  "+text;button.addEventListener("click",action);popoverContent.append(button);}
+      const separator=document.createElement("div");separator.className="menu-separator";popoverContent.append(separator);
+      const note=document.createElement("div");note.className="popover-note";note.textContent="Yami Browser · Early access";popoverContent.append(note);
+    }else{
+      const back=document.createElement("button");back.className="menu-item";back.type="button";back.textContent="‹  Back to menu";back.addEventListener("click",()=>renderPopover("menu"));popoverContent.append(back);
+      if(mode==="history"){
+        const clear=document.createElement("button");clear.className="menu-item";clear.type="button";clear.textContent="Clear browsing history";
+        clear.addEventListener("click",()=>{historyItems=[];persistHistory();renderPopover("history");});popoverContent.append(clear);
+      }
+      popoverContent.append(renderSavedList(mode==="bookmarks"?bookmarks:historyItems,mode));
+    }
+  }
+  bookmarkButton.addEventListener("click",addBookmark);
+  moreButton.addEventListener("click",()=>{
+    if(browserPopover.classList.contains("open")){closePopover();return;}
+    renderPopover("menu");browserPopover.classList.add("open");
+  });
+  document.addEventListener("pointerdown",event=>{
+    if(browserPopover.classList.contains("open")&&!browserPopover.contains(event.target)&&event.target!==moreButton)closePopover();
+  });
+  document.addEventListener("keydown",event=>{if(event.key==="Escape")closePopover();});
+  updateBookmarkButton();
 
   function renderTabs(){
     tabList.replaceChildren();
@@ -338,6 +458,15 @@ body{position:relative}
     home.style.display=isHome?"flex":"none";
     if(document.activeElement!==address) address.value=active?.url||"";
     if(isHome) address.placeholder="Search Google or enter a URL";
+    updateBookmarkButton();
+    if(active?.url){
+      const previous=historyItems[0];
+      if(!previous||previous.url!==active.url){
+        historyItems.unshift({title:active.title||active.url,url:active.url});
+        historyItems=historyItems.slice(0,200);
+        persistHistory();
+      }
+    }
   };
 
   document.querySelectorAll("[data-command]").forEach(button=>{
