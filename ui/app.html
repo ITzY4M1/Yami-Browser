@@ -58,7 +58,6 @@ body{position:relative}
 <div class="chrome">
   <div class="tabs">
     <div class="tab-list" id="tab-list"></div>
-    <button class="add-tab" id="new-tab" title="New tab" aria-label="New tab">+</button>
   </div>
   <div class="toolbar">
     <div class="brand" title="Yami Browser">
@@ -86,8 +85,6 @@ body{position:relative}
       <path d="m95 21 2.4 6.6L104 30l-6.6 2.4L95 39l-2.4-6.6L86 30l6.6-2.4L95 21Z" fill="#F7F4FF"/>
       <circle cx="25" cy="31" r="2.2" fill="#D9D0FF"/><circle cx="111" cy="56" r="1.8" fill="#D9D0FF"/><circle cx="45" cy="112" r="1.6" fill="#D9D0FF"/>
     </svg>
-    <div class="wordmark">Yami <span>Browser</span></div>
-    <div class="tagline">Beautiful · Fast · Lightweight</div>
     <form class="search" id="home-form">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5" stroke-linecap="round"/></svg>
       <input id="home-search" autocomplete="off" spellcheck="false" placeholder="Search the web or enter an address">
@@ -128,6 +125,14 @@ body{position:relative}
       item.append(title,close);
       tabList.append(item);
     }
+    const add=document.createElement("button");
+    add.className="add-tab";
+    add.type="button";
+    add.title="New tab";
+    add.setAttribute("aria-label","New tab");
+    add.textContent="+";
+    add.addEventListener("click",()=>send("new-tab"));
+    tabList.append(add);
   }
 
   window.yamiSetState = next => {
@@ -140,7 +145,6 @@ body{position:relative}
     if(isHome) address.placeholder="Search Google or enter a URL";
   };
 
-  document.getElementById("new-tab").addEventListener("click",()=>send("new-tab"));
   document.querySelectorAll("[data-command]").forEach(button=>{
     button.addEventListener("click",()=>send(button.dataset.command,state.activeId));
   });
