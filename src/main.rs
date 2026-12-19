@@ -7,6 +7,7 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder},
     window::{Window, WindowBuilder},
 };
+use std::net::IpAddr;
 use url::Url;
 use wry::{Rect, WebView, WebViewBuilder};
 
@@ -28,6 +29,7 @@ struct Tab {
     id: u64,
     title: String,
     url: String,
+    address_text: String,
     webview: Option<WebView>,
 }
 
@@ -38,34 +40,44 @@ struct TabSnapshot {
     url: String,
 }
 
+fn search_url(query: &str) -> String {
+    let encoded = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("q", query)
+        .finish();
+    format!("https://www.google.com/search?{encoded}")
+}
+
 fn destination(input: &str) -> String {
     let input = input.trim();
     if input.is_empty() {
         return "https://www.google.com".to_string();
     }
 
-    if input.contains(' ') {
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("q", input)
-            .finish();
-        return format!("https://www.google.com/search?{query}");
+    // A URL with an explicit web scheme must have a valid host.
+    if input.starts_with("https://") || input.starts_with("http://") {
+        if let Ok(parsed) = Url::parse(input) {
+            if parsed.host_str().is_some() {
+                return parsed.to_string();
+            }
+        }
+        return search_url(input);
     }
 
-    if let Ok(parsed) = Url::parse(input) {
-        if matches!(parsed.scheme(), "http" | "https") {
-            return parsed.to_string();
+    // Treat plain text (including a single word) as a search.
+    // Only domain-like names, localhost, and IP addresses become URLs.
+    if !input.chars().any(char::is_whitespace) {
+        let candidate = format!("https://{input}");
+        if let Ok(parsed) = Url::parse(&candidate) {
+            if let Some(host) = parsed.host_str() {
+                let is_ip = host.parse::<IpAddr>().is_ok();
+                if host == "localhost" || host.contains('.') || is_ip {
+                    return parsed.to_string();
+                }
+            }
         }
     }
 
-    let candidate = format!("https://{input}");
-    if Url::parse(&candidate).is_ok() {
-        candidate
-    } else {
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("q", input)
-            .finish();
-        format!("https://www.google.com/search?{query}")
-    }
+    search_url(input)
 }
 
 fn page_title(url: &str) -> String {
@@ -104,7 +116,7 @@ fn sync_ui(chrome: &WebView, tabs: &[Tab], active_id: u64) {
         .map(|tab| TabSnapshot {
             id: tab.id,
             title: tab.title.clone(),
-            url: tab.url.clone(),
+            url: if tab.address_text.is_empty() { tab.url.clone() } else { tab.address_text.clone() },
         })
         .collect();
 
@@ -151,6 +163,7 @@ fn main() -> wry::Result<()> {
         id: 1,
         title: "New Tab".to_string(),
         url: String::new(),
+        address_text: String::new(),
         webview: None,
     }];
     let mut active_id = 1;
@@ -172,6 +185,7 @@ fn main() -> wry::Result<()> {
                             id,
                             title: "New Tab".to_string(),
                             url: String::new(),
+                            address_text: String::new(),
                             webview: None,
                         });
                         active_id = id;
@@ -192,15 +206,18 @@ fn main() -> wry::Result<()> {
                         } else if let Some(tab) = tabs.first_mut() {
                             tab.title = "New Tab".to_string();
                             tab.url.clear();
+                            tab.address_text.clear();
                             tab.webview = None;
                             active_id = tab.id;
                         }
                     }
                     "navigate" => {
                         if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == target_id) {
-                            let url = destination(message.value.as_deref().unwrap_or_default());
+                            let entered = message.value.as_deref().unwrap_or_default().trim().to_string();
+                            let url = destination(&entered);
                             tab.title = page_title(&url);
                             tab.url = url.clone();
+                            tab.address_text = entered;
 
                             if let Some(webview) = &tab.webview {
                                 let _ = webview.load_url(&url);
