@@ -161,6 +161,13 @@ body{position:relative}
   const newTabButton = document.getElementById("new-tab");
   const address = document.getElementById("address");
   const home = document.getElementById("home");
+  const homeSearch = document.getElementById("home-search");
+  function openNewTab() {
+    address.value = "";
+    address.blur();
+    homeSearch.value = "";
+    send("new-tab");
+  }
   const quickLinks = document.getElementById("quick-links");
   const shortcutEditor = document.getElementById("shortcut-editor");
   const shortcutItems = document.getElementById("shortcut-items");
@@ -394,7 +401,7 @@ body{position:relative}
       const actions=[
         ["☆","Show bookmarks",()=>renderPopover("bookmarks")],
         ["◷","Show history",()=>renderPopover("history")],
-        ["＋","New tab",()=>{send("new-tab");closePopover();}],
+        ["＋","New tab",()=>{openNewTab();closePopover();}],
         ["⌂","Home",()=>{send("home",state.activeId);closePopover();}],
         ["↻","Reload page",()=>{send("reload",state.activeId);closePopover();}],
         ["◉",`Ad blocker: ${state.adBlockEnabled?"On":"Off"} · ${state.blockedCount} blocked`,()=>send("toggle-adblock",state.activeId)]
@@ -449,7 +456,7 @@ body{position:relative}
     add.title="New tab";
     add.setAttribute("aria-label","New tab");
     add.textContent="+";
-    add.addEventListener("click",()=>send("new-tab"));
+    add.addEventListener("click",openNewTab);
     tabList.append(add);
   }
 
@@ -460,8 +467,13 @@ body{position:relative}
     const active=state.tabs.find(tab=>tab.id===state.activeId);
     const isHome=!active||!active.url;
     home.style.display=isHome?"flex":"none";
-    if(document.activeElement!==address) address.value=active?.url||"";
-    if(isHome) address.placeholder="Search Google or enter a URL";
+    if(isHome) {
+      address.value="";
+      homeSearch.value="";
+      address.placeholder="Search Google or enter a URL";
+    } else if(document.activeElement!==address) {
+      address.value=active.url;
+    }
     updateBookmarkButton();
     if(active?.url){
       const previous=historyItems[0];
@@ -478,7 +490,9 @@ body{position:relative}
   });
   document.getElementById("home-form").addEventListener("submit",event=>{
     event.preventDefault();
-    send("navigate",state.activeId,document.getElementById("home-search").value);
+    const query=homeSearch.value;
+    homeSearch.value="";
+    send("navigate",state.activeId,query);
   });
   address.addEventListener("keydown",event=>{
     if(event.key==="Enter"){
@@ -494,7 +508,7 @@ body{position:relative}
       event.preventDefault();address.focus();address.select();
     }
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="t"){
-      event.preventDefault();send("new-tab");
+      event.preventDefault();openNewTab();
     }
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="w"){
       event.preventDefault();send("close-tab",state.activeId);
