@@ -153,65 +153,53 @@ impl FilterEngine {
             .should_block()
     }
 
-    pub fn update_lists(&self) -> Result<FilterStatus, String> {
-        {
-            let mut status = self.status.write().expect("filter status lock poisoned");
-            status.updating = true;
-            status.error = None;
+    pub fn download_lists() -> Result<(String, String), String> {
+        let easylist = ureq::get(EASYLIST_URL)
+            .call()
+            .map_err(|error| format!("EasyList download failed: {error}"))?
+            .into_string()
+            .map_err(|error| format!("EasyList read failed: {error}"))?;
+        let easyprivacy = ureq::get(EASYPRIVACY_URL)
+            .call()
+            .map_err(|error| format!("EasyPrivacy download failed: {error}"))?
+            .into_string()
+            .map_err(|error| format!("EasyPrivacy read failed: {error}"))?;
+
+        if count_rules(&easylist) < 1000 || count_rules(&easyprivacy) < 100 {
+            return Err("Downloaded filter lists were incomplete.".to_string());
         }
 
-        let result = (|| {
-            let easylist = ureq::get(EASYLIST_URL)
-                .call()
-                .map_err(|error| format!("EasyList download failed: {error}"))?
-                .into_string()
-                .map_err(|error| format!("EasyList read failed: {error}"))?;
-            let easyprivacy = ureq::get(EASYPRIVACY_URL)
-                .call()
-                .map_err(|error| format!("EasyPrivacy download failed: {error}"))?
-                .into_string()
-                .map_err(|error| format!("EasyPrivacy read failed: {error}"))?;
+        Ok((easylist, easyprivacy))
+    }
 
-            if count_rules(&easylist) < 1000 || count_rules(&easyprivacy) < 100 {
-                return Err("Downloaded filter lists were incomplete.".to_string());
-            }
+    pub fn apply_lists(
+        &self,
+        easylist: String,
+        easyprivacy: String,
+    ) -> Result<FilterStatus, String> {
+        std::fs::create_dir_all(cache_directory())
+            .map_err(|error| format!("Could not create filter cache: {error}"))?;
+        std::fs::write(list_path("easylist.txt"), &easylist)
+            .map_err(|error| format!("Could not save EasyList: {error}"))?;
+        std::fs::write(list_path("easyprivacy.txt"), &easyprivacy)
+            .map_err(|error| format!("Could not save EasyPrivacy: {error}"))?;
 
-            std::fs::create_dir_all(cache_directory())
-                .map_err(|error| format!("Could not create filter cache: {error}"))?;
-            std::fs::write(list_path("easylist.txt"), &easylist)
-                .map_err(|error| format!("Could not save EasyList: {error}"))?;
-            std::fs::write(list_path("easyprivacy.txt"), &easyprivacy)
-                .map_err(|error| format!("Could not save EasyPrivacy: {error}"))?;
-
-            let rule_count = count_rules(&easylist) + count_rules(&easyprivacy);
-            let updated_at = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|duration| duration.as_secs())
-                .unwrap_or(0);
-            let compiled = compile_engine(&easylist, &easyprivacy);
-            *self.engine.write().expect("ad filter engine lock poisoned") = compiled;
-
-            Ok(FilterStatus {
-                rule_count,
-                updated_at: Some(updated_at),
-                source: "EasyList + EasyPrivacy".to_string(),
-                updating: false,
-                error: None,
-            })
-        })();
-
-        match result {
-            Ok(status) => {
-                *self.status.write().expect("filter status lock poisoned") = status.clone();
-                Ok(status)
-            }
-            Err(error) => {
-                let mut status = self.status.write().expect("filter status lock poisoned");
-                status.updating = false;
-                status.error = Some(error.clone());
-                Err(error)
-            }
-        }
+        let status = FilterStatus {
+            rule_count: count_rules(&easylist) + count_rules(&easyprivacy),
+            updated_at: Some(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|duration| duration.as_secs())
+                    .unwrap_or(0),
+            ),
+            source: "EasyList + EasyPrivacy".to_string(),
+            updating: false,
+            error: None,
+        };
+        let compiled = compile_engine(&easylist, &easyprivacy);
+        *self.engine.write().expect("ad filter engine lock poisoned") = compiled;
+        *self.status.write().expect("filter status lock poisoned") = status.clone();
+        Ok(status)
     }
 }
 
