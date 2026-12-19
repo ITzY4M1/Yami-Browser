@@ -161,10 +161,10 @@ fn sync_ui(chrome: &WebView, tabs: &[Tab], active_id: u64, adblock_enabled: bool
     }
 }
 
-fn set_active_visibility(tabs: &mut [Tab], active_id: u64) {
+fn set_active_visibility(tabs: &mut [Tab], active_id: u64, menu_open: bool) {
     for tab in tabs {
         if let Some(webview) = &tab.webview {
-            let _ = webview.set_visible(tab.id == active_id);
+            let _ = webview.set_visible(tab.id == active_id && !menu_open);
         }
     }
 }
@@ -203,6 +203,7 @@ fn main() -> wry::Result<()> {
     }];
     let mut active_id = 1;
     let mut next_id = 2;
+    let mut menu_open = false;
     sync_ui(&chrome, &tabs, active_id, adblock_enabled.load(Ordering::Relaxed), blocked_count.load(Ordering::Relaxed));
 
     event_loop.run(move |event, _, control_flow| {
@@ -304,10 +305,12 @@ fn main() -> wry::Result<()> {
                         adblock_enabled.store(enabled, Ordering::Relaxed);
                         save_adblock_setting(enabled);
                     }
+                    "open-menu" => menu_open = true,
+                    "close-menu" => menu_open = false,
                     _ => {}
                 }
 
-                set_active_visibility(&mut tabs, active_id);
+                set_active_visibility(&mut tabs, active_id, menu_open);
                 sync_ui(&chrome, &tabs, active_id, adblock_enabled.load(Ordering::Relaxed), blocked_count.load(Ordering::Relaxed));
             }
             Event::UserEvent(UserEvent::AdBlocked) => {
