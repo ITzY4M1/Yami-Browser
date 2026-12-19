@@ -109,7 +109,7 @@ body{position:relative}
       <input id="home-search" autocomplete="off" spellcheck="false" placeholder="Search the web or enter an address">
     </form>
     <div class="quick-links-wrap">
-      <div class="quick-links-head">SHORTCUTS <button class="manage-shortcuts" id="manage-shortcuts" type="button">จัดการ</button></div>
+      <div class="quick-links-head">SHORTCUTS <button class="manage-shortcuts" id="manage-shortcuts" type="button">Manage</button></div>
       <div class="quick-links" id="quick-links"></div>
     </div>
     <div class="home-hint">Discover More Faster</div>
@@ -117,15 +117,16 @@ body{position:relative}
 </section>
 <div class="shortcut-editor" id="shortcut-editor" role="dialog" aria-modal="true" aria-labelledby="shortcut-title">
   <div class="shortcut-panel">
-    <h2 id="shortcut-title">จัดการทางลัด</h2>
-    <p>เพิ่มเว็บไซต์ที่ใช้บ่อย หรือลบทางลัดที่ไม่ต้องการได้</p>
+    <h2 id="shortcut-title">Manage Shortcuts</h2>
+    <p>Add, edit, remove, or reorder your favorite websites.</p>
     <form class="shortcut-form" id="shortcut-form">
-      <input id="shortcut-name" maxlength="24" placeholder="ชื่อ เช่น YouTube" required>
-      <input id="shortcut-url" type="text" maxlength="500" placeholder="URL เช่น https://youtube.com" required>
-      <button type="submit">เพิ่มทางลัด</button>
+      <input id="shortcut-name" maxlength="24" placeholder="Name (e.g. YouTube)" required>
+      <input id="shortcut-url" type="text" maxlength="500" placeholder="Website URL (e.g. https://youtube.com)" required>
+      <button id="shortcut-submit" type="submit">Add Shortcut</button><button id="shortcut-cancel" type="button" class="shortcut-done" style="display:none">Cancel Edit</button>
     </form>
+    <p id="shortcut-status" role="status" aria-live="polite" style="min-height:16px;margin:0 0 10px;color:#aaa;font-size:11px"></p>
     <div class="shortcut-items" id="shortcut-items"></div>
-    <button class="shortcut-done" id="shortcut-done" type="button">เสร็จสิ้น</button>
+    <button class="shortcut-done" id="shortcut-done" type="button">Done</button>
   </div>
 </div>
 <script>
@@ -152,8 +153,27 @@ body{position:relative}
     ).slice(0,24) : defaultShortcuts.slice();
   } catch (_) { shortcuts = defaultShortcuts.slice(); }
 
+  let editingIndex = null;
   function saveShortcuts() {
-    localStorage.setItem("yami.shortcuts", JSON.stringify(shortcuts));
+    try {
+      localStorage.setItem("yami.shortcuts", JSON.stringify(shortcuts));
+      return true;
+    } catch (_) {
+      showShortcutStatus("Could not save shortcuts. Check browser storage settings.", true);
+      return false;
+    }
+  }
+  function showShortcutStatus(message, error=false) {
+    const status=document.getElementById("shortcut-status");
+    status.textContent=message;
+    status.style.color=error?"#ff8585":"#aaa";
+  }
+  function resetShortcutForm() {
+    editingIndex=null;
+    document.getElementById("shortcut-form").reset();
+    document.getElementById("shortcut-submit").textContent="Add Shortcut";
+    document.getElementById("shortcut-cancel").style.display="none";
+    showShortcutStatus("");
   }
   function renderShortcuts() {
     quickLinks.replaceChildren();
@@ -174,7 +194,7 @@ body{position:relative}
       const empty = document.createElement("span");
       empty.style.color = "#888";
       empty.style.fontSize = "12px";
-      empty.textContent = "ยังไม่มีทางลัด — กดจัดการเพื่อเพิ่มเว็บไซต์";
+      empty.textContent = "No shortcuts yet. Select Manage to add a website.";
       quickLinks.append(empty);
     }
     renderShortcutEditor();
@@ -193,20 +213,20 @@ body{position:relative}
       edit.className = "shortcut-remove";
       edit.type = "button";
       edit.textContent = "✎";
-      edit.title = "แก้ไขทางลัด " + shortcut.name;
+      edit.title = "Edit " + shortcut.name;
       edit.addEventListener("click",() => {
         document.getElementById("shortcut-name").value = shortcut.name;
         document.getElementById("shortcut-url").value = shortcut.url;
-        shortcuts.splice(index,1);
-        saveShortcuts();
-        renderShortcuts();
+        editingIndex = index;
+        document.getElementById("shortcut-submit").textContent = "Save Changes";
+        document.getElementById("shortcut-cancel").style.display = "block";
         document.getElementById("shortcut-name").focus();
       });
       const up = document.createElement("button");
       up.className = "shortcut-remove";
       up.type = "button";
       up.textContent = "↑";
-      up.title = "เลื่อนขึ้น";
+      up.title = "Move up";
       up.disabled = index===0;
       up.addEventListener("click",() => {
         [shortcuts[index-1],shortcuts[index]]=[shortcuts[index],shortcuts[index-1]];
@@ -216,7 +236,7 @@ body{position:relative}
       down.className = "shortcut-remove";
       down.type = "button";
       down.textContent = "↓";
-      down.title = "เลื่อนลง";
+      down.title = "Move down";
       down.disabled = index===shortcuts.length-1;
       down.addEventListener("click",() => {
         [shortcuts[index+1],shortcuts[index]]=[shortcuts[index],shortcuts[index+1]];
@@ -226,7 +246,7 @@ body{position:relative}
       remove.className = "shortcut-remove";
       remove.type = "button";
       remove.textContent = "×";
-      remove.title = "ลบทางลัด " + shortcut.name;
+      remove.title = "Remove " + shortcut.name;
       remove.setAttribute("aria-label",remove.title);
       remove.addEventListener("click",() => {
         shortcuts.splice(index,1);
@@ -250,18 +270,33 @@ body{position:relative}
     event.preventDefault();
     const name=document.getElementById("shortcut-name").value.trim();
     let rawUrl=document.getElementById("shortcut-url").value.trim();
-    if(!name||!rawUrl||shortcuts.length>=24)return;
-    if(!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) rawUrl="https://"+rawUrl;
+    if(!name||!rawUrl)return;
+    if(editingIndex===null && shortcuts.length>=24){
+      showShortcutStatus("You can save up to 24 shortcuts.",true);return;
+    }
+    if(!/^https?:\\/\\//i.test(rawUrl)) rawUrl="https://"+rawUrl;
     try {
       const parsed=new URL(rawUrl);
-      if(!["http:","https:"].includes(parsed.protocol))return;
-      shortcuts.push({name,url:parsed.href});
-      saveShortcuts();
+      if(!["http:","https:"].includes(parsed.protocol)||!parsed.hostname){
+        showShortcutStatus("Enter a valid website URL.",true);return;
+      }
+      const duplicate=shortcuts.findIndex((item,index)=>index!==editingIndex&&item.url===parsed.href);
+      if(duplicate!==-1){showShortcutStatus("This website is already in your shortcuts.",true);return;}
+      const next=shortcuts.slice();
+      const item={name,url:parsed.href};
+      if(editingIndex===null)next.push(item);else next[editingIndex]=item;
+      const previous=shortcuts;
+      shortcuts=next;
+      if(!saveShortcuts()){shortcuts=previous;return;}
       renderShortcuts();
-      event.target.reset();
+      resetShortcutForm();
       document.getElementById("shortcut-name").focus();
-    } catch (_) {}
+    } catch (_) {
+      showShortcutStatus("Enter a valid website URL.",true);
+    }
   });
+  document.getElementById("shortcut-cancel").addEventListener("click",resetShortcutForm);
+  document.getElementById("shortcut-form").addEventListener("input",()=>showShortcutStatus(""));
   renderShortcuts();
   let state = {tabs:[],activeId:1};
 
