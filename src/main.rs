@@ -139,7 +139,7 @@ fn main() -> wry::Result<()> {
     let chrome_proxy = proxy.clone();
     let chrome = WebViewBuilder::new()
         .with_bounds(bounds(initial_size, window.scale_factor(), true))
-        .with_html(include_str!("../ui/app.html"))?
+        .with_html(include_str!("../ui/app.html"))
         .with_ipc_handler(move |request| {
             if let Ok(message) = serde_json::from_str::<BrowserMessage>(request.body()) {
                 let _ = chrome_proxy.send_event(UserEvent::Command(message));
