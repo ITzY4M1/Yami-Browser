@@ -1,83 +1,34 @@
-Add-Type -AssemblyName System.Drawing
-
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $assets = Join-Path $root "assets"
 New-Item -ItemType Directory -Force -Path $assets | Out-Null
-
-Add-Type -TypeDefinition @"
-using System;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-
-public static class YamiInstallerArt
-{
-    public static void Create(string path, int width, int height, bool small)
-    {
-        using (var bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb))
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.FromArgb(20, 18, 31));
-
-            var rect = new Rectangle(0, 0, width, height);
-            using (var bg = new LinearGradientBrush(
-                rect,
-                Color.FromArgb(35, 29, 62),
-                Color.FromArgb(15, 14, 25),
-                55f))
-            {
-                g.FillRectangle(bg, rect);
-            }
-
-            using (var glow = new SolidBrush(Color.FromArgb(34, 139, 120, 220)))
-                g.FillEllipse(glow, width * 0.18f, height * 0.08f, width * 0.9f, height * 0.42f);
-
-            float unit = small ? width * 0.48f : width * 0.34f;
-            float moonX = small ? (width - unit) / 2f : (width - unit) / 2f;
-            float moonY = small ? (height - unit) / 2f : height * 0.18f;
-            using (var moon = new SolidBrush(Color.FromArgb(198, 184, 255)))
-            using (var cut = new SolidBrush(Color.FromArgb(27, 22, 45)))
-            {
-                g.FillEllipse(moon, moonX, moonY, unit, unit);
-                g.FillEllipse(cut, moonX + unit * 0.32f, moonY - unit * 0.10f, unit * 0.82f, unit * 0.82f);
-            }
-
-            using (var star = new SolidBrush(Color.FromArgb(226, 216, 255)))
-            {
-                float sx = small ? width * 0.72f : width * 0.69f;
-                float sy = small ? height * 0.23f : height * 0.19f;
-                g.FillEllipse(star, sx, sy, small ? 2.2f : 3.2f, small ? 2.2f : 3.2f);
-                g.FillEllipse(star, sx - (small ? 7 : 13), sy + (small ? 13 : 24), small ? 1.5f : 2.2f, small ? 1.5f : 2.2f);
-            }
-
-            if (!small)
-            {
-                using (var titleFont = new Font("Segoe UI", 17f, FontStyle.Bold, GraphicsUnit.Pixel))
-                using (var subFont = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Pixel))
-                using (var taglineFont = new Font("Segoe UI", 7.2f, FontStyle.Regular, GraphicsUnit.Pixel))
-                using (var white = new SolidBrush(Color.FromArgb(245, 241, 255)))
-                using (var muted = new SolidBrush(Color.FromArgb(185, 174, 216)))
-                using (var accent = new SolidBrush(Color.FromArgb(173, 154, 245)))
-                {
-                    float left = 18f;
-                    float top = height * 0.56f;
-                    g.DrawString("Yami", titleFont, white, left, top);
-                    g.DrawString("Browser", titleFont, accent, left, top + 24f);
-                    g.DrawString("A quieter way to explore.", subFont, white, left, top + 61f);
-                    g.DrawString("BEAUTIFUL  ·  FAST  ·  LIGHTWEIGHT", taglineFont, muted, left, height - 31f);
-                    using (var line = new Pen(Color.FromArgb(115, 155, 133, 218), 1f))
-                        g.DrawLine(line, left, height - 45f, width - left, height - 45f);
-                }
-            }
-
-            bitmap.Save(path, ImageFormat.Bmp);
-        }
-    }
+function Get-Pixel([int]$x,[int]$y,[int]$w,[int]$h) {
+  $t=[double]$y/[Math]::Max(1,$h-1); $r=[int](22+18*(1-$t)); $g=[int](18+10*(1-$t)); $b=[int](36+36*(1-$t))
+  $cx=$w*.48; $cy=$h*.43; $rad=[Math]::Min($w,$h)*.29; $dx=$x-$cx; $dy=$y-$cy
+  if (($dx*$dx+$dy*$dy)-le($rad*$rad) -and (($x-($cx+$rad*.4))*($x-($cx+$rad*.4))+($y-($cy-$rad*.13))*($y-($cy-$rad*.13)))-gt(($rad*.83)*($rad*.83))) {$r=198;$g=184;$b=255}
+  if ([Math]::Abs($x-$w*.76)-lt[Math]::Max(1,$w*.018) -and [Math]::Abs($y-$h*.27)-lt[Math]::Max(1,$h*.018)) {$r=239;$g=229;$b=255}
+  return @($r,$g,$b,255)
 }
-"@
-
-[YamiInstallerArt]::Create((Join-Path $assets "installer-sidebar.bmp"), 164, 314, $false)
-[YamiInstallerArt]::Create((Join-Path $assets "installer-header.bmp"), 55, 55, $true)
-Write-Host "Created branded Yami Browser installer artwork."
+function Write-Bmp([string]$path,[int]$w,[int]$h) {
+  $row=[int]([Math]::Ceiling(($w*3)/4)*4);$size=$row*$h;$fs=[IO.File]::Create($path);$bw=[IO.BinaryWriter]::new($fs)
+  $bw.Write([byte[]](0x42,0x4D));$bw.Write([int](54+$size));$bw.Write([int]0);$bw.Write([int]54)
+  $bw.Write([int]40);$bw.Write([int]$w);$bw.Write([int]$h);$bw.Write([short]1);$bw.Write([short]24);$bw.Write([int]0);$bw.Write([int]$size);$bw.Write([int]2835);$bw.Write([int]2835);$bw.Write([int]0);$bw.Write([int]0)
+  for($y=$h-1;$y-ge 0;$y--){for($x=0;$x-lt$w;$x++){$p=Get-Pixel $x $y $w $h;$bw.Write([byte]$p[2]);$bw.Write([byte]$p[1]);$bw.Write([byte]$p[0])};for($i=0;$i-lt($row-$w*3);$i++){$bw.Write([byte]0)}}
+  $bw.Dispose();$fs.Dispose()
+}
+function Write-Ico([string]$path,[int[]]$sizes) {
+  $images=@()
+  foreach($s in $sizes){
+    $xor=$s*$s*4;$maskRow=[int]([Math]::Ceiling($s/32)*4);$mask=$maskRow*$s;$ms=[IO.MemoryStream]::new();$bw=[IO.BinaryWriter]::new($ms)
+    $bw.Write([int]40);$bw.Write([int]$s);$bw.Write([int]($s*2));$bw.Write([short]1);$bw.Write([short]32);$bw.Write([int]0);$bw.Write([int]($xor+$mask));$bw.Write([int]0);$bw.Write([int]0);$bw.Write([int]0);$bw.Write([int]0)
+    for($y=$s-1;$y-ge 0;$y--){for($x=0;$x-lt$s;$x++){$p=Get-Pixel $x $y $s $s;$bw.Write([byte]$p[2]);$bw.Write([byte]$p[1]);$bw.Write([byte]$p[0]);$bw.Write([byte]255)}}
+    for($i=0;$i-lt$mask;$i++){$bw.Write([byte]0)};$bw.Flush();$images+=,$ms.ToArray();$bw.Dispose();$ms.Dispose()
+  }
+  $offset=6+16*$sizes.Count;$fs=[IO.File]::Create($path);$out=[IO.BinaryWriter]::new($fs);$out.Write([short]0);$out.Write([short]1);$out.Write([short]$sizes.Count)
+  for($i=0;$i-lt$sizes.Count;$i++){$s=$sizes[$i];$data=$images[$i];$dim=if($s-eq 256){[byte]0}else{[byte]$s};$out.Write($dim);$out.Write($dim);$out.Write([byte]0);$out.Write([byte]0);$out.Write([short]1);$out.Write([short]32);$out.Write([int]$data.Length);$out.Write([int]$offset);$offset+=$data.Length}
+  foreach($data in $images){$out.Write([byte[]]$data)};$out.Dispose();$fs.Dispose()
+}
+Write-Bmp (Join-Path $assets "installer-sidebar.bmp") 164 314
+Write-Bmp (Join-Path $assets "installer-header.bmp") 55 55
+Write-Ico (Join-Path $assets "yami.ico") @(16,32,48,64,128,256)
+Write-Host "Generated Yami crescent-moon application icon and installer artwork."
