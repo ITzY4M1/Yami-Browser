@@ -18,6 +18,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Validate browser UI JavaScript
+        run: node scripts/validate-ui.mjs
+
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
