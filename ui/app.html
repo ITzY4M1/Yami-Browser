@@ -322,7 +322,7 @@ body{position:relative}
   document.getElementById("shortcut-cancel").addEventListener("click",resetShortcutForm);
   document.getElementById("shortcut-form").addEventListener("input",()=>showShortcutStatus(""));
   renderShortcuts();
-  let state = {tabs:[],activeId:1};
+  let state = {tabs:[],activeId:1,adBlockEnabled:true,blockedCount:0};
   const bookmarkButton=document.getElementById("bookmark-button");
   const moreButton=document.getElementById("more-button");
   const browserPopover=document.getElementById("browser-popover");
@@ -395,7 +395,8 @@ body{position:relative}
         ["◷","Show history",()=>renderPopover("history")],
         ["＋","New tab",()=>{send("new-tab");closePopover();}],
         ["⌂","Home",()=>{send("home",state.activeId);closePopover();}],
-        ["↻","Reload page",()=>{send("reload",state.activeId);closePopover();}]
+        ["↻","Reload page",()=>{send("reload",state.activeId);closePopover();}],
+        ["◉",`Ad blocker: ${state.adBlockEnabled?"On":"Off"} · ${state.blockedCount} blocked`,()=>send("toggle-adblock",state.activeId)]
       ];
       for(const [iconText,text,action] of actions){const button=document.createElement("button");button.className="menu-item";button.type="button";button.textContent=iconText+"  "+text;button.addEventListener("click",action);popoverContent.append(button);}
       const separator=document.createElement("div");separator.className="menu-separator";popoverContent.append(separator);
@@ -453,6 +454,7 @@ body{position:relative}
   window.yamiSetState = next => {
     state=next;
     renderTabs();
+    if(browserPopover.classList.contains("open")&&popoverMode==="menu")renderPopover("menu");
     const active=state.tabs.find(tab=>tab.id===state.activeId);
     const isHome=!active||!active.url;
     home.style.display=isHome?"flex":"none";
