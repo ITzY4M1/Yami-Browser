@@ -462,8 +462,20 @@ body{position:relative}
       const status=document.createElement("div");status.className="popover-note";status.textContent="Ad blocker is "+(state.adBlockEnabled?"enabled":"disabled")+". Blocking coverage depends on the current filter rules.";popoverContent.append(status);
       const toggle=document.createElement("button");toggle.className="menu-item";toggle.type="button";toggle.textContent=state.adBlockEnabled?"Turn ad blocker off":"Turn ad blocker on";toggle.addEventListener("click",()=>send("toggle-adblock",state.activeId));popoverContent.append(toggle);
     }else if(mode==="downloads"){
-      const empty=document.createElement("div");empty.className="popover-empty";empty.textContent="No downloads have been recorded in this session.";popoverContent.append(empty);
-      const note=document.createElement("div");note.className="popover-note";note.textContent="The built-in download manager is being connected to WebView2.";popoverContent.append(note);
+      const items=Array.isArray(state.downloads)?state.downloads:[];
+      if(!items.length){const empty=document.createElement("div");empty.className="popover-empty";empty.textContent="No downloads yet.";popoverContent.append(empty);}
+      for(const item of items){
+        const card=document.createElement("div");card.style.cssText="padding:10px;margin:7px 0;border:1px solid #333;border-radius:10px;background:#1a1a1a";
+        const name=document.createElement("strong");name.textContent=item.name||"Download";name.style.cssText="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eee";
+        const status=document.createElement("small");status.textContent=item.status||"In progress";status.style.cssText="display:block;margin:5px 0;color:#999";
+        const progress=document.createElement("div");progress.style.cssText="height:4px;border-radius:4px;background:#333;overflow:hidden";
+        const fill=document.createElement("div");const percent=item.total>0?Math.min(100,item.received/item.total*100):0;fill.style.cssText="height:100%;width:"+percent+"%;background:#eee;transition:width .2s";progress.append(fill);
+        const size=document.createElement("small");size.textContent=(item.received/1048576).toFixed(1)+" MB"+(item.total>0?" / "+(item.total/1048576).toFixed(1)+" MB":"");size.style.cssText="display:block;margin-top:5px;color:#888;font-size:10px";
+        const actions=document.createElement("div");actions.style.cssText="display:flex;gap:5px;margin-top:8px";
+        const makeAction=(label,command)=>{const button=document.createElement("button");button.className="manage-shortcuts";button.type="button";button.textContent=label;button.addEventListener("click",()=>send(command,state.activeId,String(item.id)));actions.append(button);};
+        makeAction("Pause","download-pause");makeAction("Resume","download-resume");makeAction("Cancel","download-cancel");makeAction("Show folder","download-open-folder");
+        card.append(name,status,progress,size,actions);popoverContent.append(card);
+      }
     }
   }
   bookmarkButton.addEventListener("click",addBookmark);
@@ -513,7 +525,7 @@ body{position:relative}
     if(state.searchEngine&&settings.searchEngine!==state.searchEngine){settings.searchEngine=state.searchEngine;saveSettings();}
     if(state.sessionRestored){try{localStorage.setItem("yami.session",JSON.stringify(state.tabs.map(tab=>tab.url).filter(url=>/^https?:\\/\\//i.test(url)).slice(0,20)));}catch(_){}}
     renderTabs();
-    if(browserPopover.classList.contains("open")&&["menu","privacy"].includes(popoverMode))renderPopover(popoverMode);
+    if(browserPopover.classList.contains("open")&&["menu","privacy","downloads"].includes(popoverMode))renderPopover(popoverMode);
     const active=state.tabs.find(tab=>tab.id===state.activeId);
     const isHome=!active||!active.url;
     home.style.display=isHome?"flex":"none";
