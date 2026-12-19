@@ -149,7 +149,7 @@ body{position:relative}
     const saved = JSON.parse(localStorage.getItem("yami.shortcuts") || "null");
     shortcuts = Array.isArray(saved) ? saved.filter(item =>
       item && typeof item.name === "string" && typeof item.url === "string"
-      && /^https?:\\/\\//i.test(item.url)
+      && (item.url.startsWith("http://") || item.url.startsWith("https://"))
     ).slice(0,24) : defaultShortcuts.slice();
   } catch (_) { shortcuts = defaultShortcuts.slice(); }
 
@@ -219,7 +219,7 @@ body{position:relative}
     const name=document.getElementById("shortcut-name").value.trim();
     let rawUrl=document.getElementById("shortcut-url").value.trim();
     if(!name||!rawUrl||shortcuts.length>=24)return;
-    if(!/^https?:\\/\\//i.test(rawUrl)) rawUrl="https://"+rawUrl;
+    if(!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) rawUrl="https://"+rawUrl;
     try {
       const parsed=new URL(rawUrl);
       if(!["http:","https:"].includes(parsed.protocol))return;
