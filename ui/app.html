@@ -92,6 +92,17 @@ body{position:relative}
 .menu-item:hover{background:#292929}
 .menu-separator{height:1px;margin:6px 2px;background:#333}
 .popover-note{padding:8px;color:#888;font-size:11px}
+.settings-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 8px;border-radius:8px;color:#ddd}
+.settings-row span{font-size:12px}
+.settings-row select{max-width:145px;padding:7px 9px;border:1px solid #444;border-radius:8px;background:#202020;color:#fff;font:12px "Segoe UI",sans-serif}
+.popover-search{width:100%;height:36px;margin:4px 0 10px;padding:0 10px;border:1px solid #444;border-radius:8px;background:#202020;color:#fff;outline:none}
+.tab-result{display:block;width:100%;padding:10px;border:0;border-radius:8px;background:transparent;color:#eee;text-align:left;cursor:pointer}
+.tab-result:hover{background:#292929}
+.tab-result strong,.tab-result small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab-result small{margin-top:3px;color:#888;font-size:10px}
+.privacy-stat{padding:14px 10px;border:1px solid #333;border-radius:10px;background:#1a1a1a;margin:8px 0}
+.privacy-stat strong{display:block;font-size:24px;color:#fff}
+.privacy-stat small{color:#999}
 
 </style>
 </head>
@@ -330,7 +341,13 @@ body{position:relative}
   document.getElementById("shortcut-cancel").addEventListener("click",resetShortcutForm);
   document.getElementById("shortcut-form").addEventListener("input",()=>showShortcutStatus(""));
   renderShortcuts();
-  let state = {tabs:[],activeId:1,adBlockEnabled:true,blockedCount:0};
+  let state = {tabs:[],activeId:1,adBlockEnabled:true,blockedCount:0,sessionRestored:false,searchEngine:"google",darkModeOverride:false};
+  let settings={searchEngine:"google"};
+  try{const saved=JSON.parse(localStorage.getItem("yami.settings")||"{}");if(["google","bing","duckduckgo"].includes(saved.searchEngine))settings.searchEngine=saved.searchEngine;}catch(_){}
+  const saveSettings=()=>{try{localStorage.setItem("yami.settings",JSON.stringify(settings));}catch(_){}};
+  let savedSession=[];
+  try{const saved=JSON.parse(localStorage.getItem("yami.session")||"[]");if(Array.isArray(saved))savedSession=saved.filter(url=>typeof url==="string"&&/^https?:\\/\\//i.test(url)).slice(0,20);}catch(_){}
+  window.addEventListener("load",()=>{send("set-search-engine",null,settings.searchEngine);send("restore-session",null,JSON.stringify(savedSession));});
   const bookmarkButton=document.getElementById("bookmark-button");
   const moreButton=document.getElementById("more-button");
   const browserPopover=document.getElementById("browser-popover");
@@ -404,7 +421,14 @@ body{position:relative}
         ["＋","New tab",()=>{openNewTab();closePopover();}],
         ["⌂","Home",()=>{send("home",state.activeId);closePopover();}],
         ["↻","Reload page",()=>{send("reload",state.activeId);closePopover();}],
-        ["◉",`Ad blocker: ${state.adBlockEnabled?"On":"Off"} · ${state.blockedCount} blocked`,()=>send("toggle-adblock",state.activeId)]
+        ["◉",`Ad blocker: ${state.adBlockEnabled?"On":"Off"} · ${state.blockedCount} blocked`,()=>send("toggle-adblock",state.activeId)],
+        ["⌕","Search tabs",()=>renderPopover("tabs")],
+        ["Aa","Reader mode",()=>{send("reader-mode",state.activeId);closePopover();}],
+        ["▣","Picture in picture",()=>{send("picture-in-picture",state.activeId);closePopover();}],
+        ["◐",`Dark mode for this site: ${state.darkModeOverride?"On":"Off"}`,()=>{send("toggle-dark-mode",state.activeId);}],
+        ["⇩","Downloads",()=>renderPopover("downloads")],
+        ["⚙","Settings",()=>renderPopover("settings")],
+        ["◈","Privacy dashboard",()=>renderPopover("privacy")]
       ];
       for(const [iconText,text,action] of actions){const button=document.createElement("button");button.className="menu-item";button.type="button";button.textContent=iconText+"  "+text;button.addEventListener("click",action);popoverContent.append(button);}
       const separator=document.createElement("div");separator.className="menu-separator";popoverContent.append(separator);
@@ -416,6 +440,30 @@ body{position:relative}
         clear.addEventListener("click",()=>{historyItems=[];persistHistory();renderPopover("history");});popoverContent.append(clear);
       }
       popoverContent.append(renderSavedList(mode==="bookmarks"?bookmarks:historyItems,mode));
+    }else if(mode==="settings"){
+      const row=document.createElement("label");row.className="settings-row";
+      const label=document.createElement("span");label.textContent="Default search engine";
+      const select=document.createElement("select");
+      [["google","Google"],["bing","Bing"],["duckduckgo","DuckDuckGo"]].forEach(([value,name])=>{const option=document.createElement("option");option.value=value;option.textContent=name;select.append(option);});
+      select.value=settings.searchEngine;
+      select.addEventListener("change",()=>{settings.searchEngine=select.value;saveSettings();send("set-search-engine",null,settings.searchEngine);});
+      row.append(label,select);popoverContent.append(row);
+      const note=document.createElement("div");note.className="popover-note";note.textContent="Settings are saved on this device.";popoverContent.append(note);
+    }else if(mode==="tabs"){
+      const input=document.createElement("input");input.className="popover-search";input.placeholder="Search open tabs";input.autocomplete="off";
+      const results=document.createElement("div");popoverContent.append(input,results);
+      const draw=()=>{results.replaceChildren();const query=input.value.trim().toLowerCase();state.tabs.filter(tab=>(tab.title+" "+tab.url).toLowerCase().includes(query)).forEach(tab=>{const button=document.createElement("button");button.className="tab-result";button.type="button";const title=document.createElement("strong");title.textContent=tab.title||"New Tab";const url=document.createElement("small");url.textContent=tab.url||"New Tab";button.append(title,url);button.addEventListener("click",()=>{send("switch-tab",tab.id);closePopover();});results.append(button);});if(!results.children.length){const empty=document.createElement("div");empty.className="popover-empty";empty.textContent="No matching tabs.";results.append(empty);}};
+      input.addEventListener("input",draw);draw();input.focus();
+    }else if(mode==="privacy"){
+      const stat=document.createElement("div");stat.className="privacy-stat";
+      const count=document.createElement("strong");count.textContent=String(state.blockedCount);
+      const caption=document.createElement("small");caption.textContent="Requests blocked during this session";
+      stat.append(count,caption);popoverContent.append(stat);
+      const status=document.createElement("div");status.className="popover-note";status.textContent="Ad blocker is "+(state.adBlockEnabled?"enabled":"disabled")+". Blocking coverage depends on the current filter rules.";popoverContent.append(status);
+      const toggle=document.createElement("button");toggle.className="menu-item";toggle.type="button";toggle.textContent=state.adBlockEnabled?"Turn ad blocker off":"Turn ad blocker on";toggle.addEventListener("click",()=>send("toggle-adblock",state.activeId));popoverContent.append(toggle);
+    }else if(mode==="downloads"){
+      const empty=document.createElement("div");empty.className="popover-empty";empty.textContent="No downloads have been recorded in this session.";popoverContent.append(empty);
+      const note=document.createElement("div");note.className="popover-note";note.textContent="The built-in download manager is being connected to WebView2.";popoverContent.append(note);
     }
   }
   bookmarkButton.addEventListener("click",addBookmark);
@@ -462,8 +510,10 @@ body{position:relative}
 
   window.yamiSetState = next => {
     state=next;
+    if(state.searchEngine&&settings.searchEngine!==state.searchEngine){settings.searchEngine=state.searchEngine;saveSettings();}
+    if(state.sessionRestored){try{localStorage.setItem("yami.session",JSON.stringify(state.tabs.map(tab=>tab.url).filter(url=>/^https?:\\/\\//i.test(url)).slice(0,20)));}catch(_){}}
     renderTabs();
-    if(browserPopover.classList.contains("open")&&popoverMode==="menu")renderPopover("menu");
+    if(browserPopover.classList.contains("open")&&["menu","privacy"].includes(popoverMode))renderPopover(popoverMode);
     const active=state.tabs.find(tab=>tab.id===state.activeId);
     const isHome=!active||!active.url;
     home.style.display=isHome?"flex":"none";
@@ -512,6 +562,18 @@ body{position:relative}
     }
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="w"){
       event.preventDefault();send("close-tab",state.activeId);
+    }
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="j"){
+      event.preventDefault();send("open-menu",state.activeId);renderPopover("downloads");browserPopover.classList.add("open");
+    }
+    if((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==="a"){
+      event.preventDefault();send("open-menu",state.activeId);renderPopover("tabs");browserPopover.classList.add("open");
+    }
+    if((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==="r"){
+      event.preventDefault();send("reader-mode",state.activeId);
+    }
+    if((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==="p"){
+      event.preventDefault();send("picture-in-picture",state.activeId);
     }
   });
 
