@@ -607,7 +607,7 @@ body{position:relative}
     }
     bursts=bursts.filter(burst=>burst.life>0);
     ctx.globalAlpha=1;
-    if(!reduce)raf=requestAnimationFrame(draw);
+    raf=requestAnimationFrame(draw);
   }
   resize();draw();
   window.addEventListener("resize",()=>{cancelAnimationFrame(raf);resize();draw()},{passive:true});
