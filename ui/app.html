@@ -382,7 +382,7 @@ body{position:relative}
     }
     return list;
   }
-  function closePopover(){browserPopover.classList.remove("open");}
+  function closePopover(){if(browserPopover.classList.contains("open"))send("close-menu",state.activeId);browserPopover.classList.remove("open");}
   function renderPopover(mode){
     popoverMode=mode;popoverContent.replaceChildren();
     const heading=document.createElement("div");heading.className="popover-heading";
@@ -413,6 +413,7 @@ body{position:relative}
   bookmarkButton.addEventListener("click",addBookmark);
   moreButton.addEventListener("click",()=>{
     if(browserPopover.classList.contains("open")){closePopover();return;}
+    send("open-menu",state.activeId);
     renderPopover("menu");browserPopover.classList.add("open");
   });
   document.addEventListener("pointerdown",event=>{
