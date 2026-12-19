@@ -341,7 +341,7 @@ body{position:relative}
   document.getElementById("shortcut-cancel").addEventListener("click",resetShortcutForm);
   document.getElementById("shortcut-form").addEventListener("input",()=>showShortcutStatus(""));
   renderShortcuts();
-  let state = {tabs:[],activeId:1,adBlockEnabled:true,blockedCount:0,sessionRestored:false,searchEngine:"google",darkModeOverride:false};
+  let state = {tabs:[],activeId:1,adBlockEnabled:true,blockedCount:0,sessionRestored:false,searchEngine:"google",darkModeOverride:false,downloads:[],filterStatus:{source:"Built-in fallback rules",rule_count:0,updating:false}};
   let settings={searchEngine:"google"};
   try{const saved=JSON.parse(localStorage.getItem("yami.settings")||"{}");if(["google","bing","duckduckgo"].includes(saved.searchEngine))settings.searchEngine=saved.searchEngine;}catch(_){}
   const saveSettings=()=>{try{localStorage.setItem("yami.settings",JSON.stringify(settings));}catch(_){}};
@@ -459,7 +459,10 @@ body{position:relative}
       const count=document.createElement("strong");count.textContent=String(state.blockedCount);
       const caption=document.createElement("small");caption.textContent="Requests blocked during this session";
       stat.append(count,caption);popoverContent.append(stat);
-      const status=document.createElement("div");status.className="popover-note";status.textContent="Ad blocker is "+(state.adBlockEnabled?"enabled":"disabled")+". Blocking coverage depends on the current filter rules.";popoverContent.append(status);
+      const filters=state.filterStatus||{};
+      const status=document.createElement("div");status.className="popover-note";status.textContent="Ad blocker is "+(state.adBlockEnabled?"enabled":"disabled")+". Filter source: "+(filters.source||"Built-in rules")+" · "+(filters.rule_count||0).toLocaleString()+" rules.";popoverContent.append(status);
+      const updated=document.createElement("div");updated.className="popover-note";updated.textContent=filters.updating?"Updating filter lists…":(filters.error||"Filter lists update automatically every 7 days when available.");popoverContent.append(updated);
+      const update=document.createElement("button");update.className="menu-item";update.type="button";update.textContent=filters.updating?"Updating…":"Update filter lists";update.disabled=!!filters.updating;update.addEventListener("click",()=>send("update-filters",state.activeId));popoverContent.append(update);
       const toggle=document.createElement("button");toggle.className="menu-item";toggle.type="button";toggle.textContent=state.adBlockEnabled?"Turn ad blocker off":"Turn ad blocker on";toggle.addEventListener("click",()=>send("toggle-adblock",state.activeId));popoverContent.append(toggle);
     }else if(mode==="downloads"){
       const items=Array.isArray(state.downloads)?state.downloads:[];
