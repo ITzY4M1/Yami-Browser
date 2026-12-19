@@ -32,6 +32,10 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
 
+      - name: Generate branded installer artwork
+        shell: pwsh
+        run: ./scripts/generate-installer-art.ps1
+
       - name: Create installer
         shell: pwsh
         run: |
