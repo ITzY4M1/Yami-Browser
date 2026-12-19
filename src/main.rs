@@ -30,7 +30,7 @@ use webview2_com::{
         COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
     },
 };
-use windows::core::PWSTR;
+use windows::core::{Interface, PWSTR};
 use wry::{Rect, WebView, WebViewBuilder, WebViewExtWindows};
 
 const CHROME_HEIGHT: u32 = 104;
