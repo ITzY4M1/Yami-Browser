@@ -1,13 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adblock;
+
 use serde::{Deserialize, Serialize};
 use tao::{
     dpi::{LogicalPosition, LogicalSize, PhysicalSize},
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::{Window, WindowBuilder},
 };
-use std::net::IpAddr;
+use std::{
+    net::IpAddr,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
+    },
+};
 use url::Url;
 use wry::{Rect, WebView, WebViewBuilder};
 
@@ -23,6 +32,7 @@ struct BrowserMessage {
 #[derive(Debug)]
 enum UserEvent {
     Command(BrowserMessage),
+    AdBlocked,
 }
 
 struct Tab {
@@ -38,6 +48,30 @@ struct TabSnapshot {
     id: u64,
     title: String,
     url: String,
+}
+
+
+fn adblock_setting_path() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|path| path.join("YamiBrowser").join("adblock.txt"))
+}
+
+fn load_adblock_setting() -> bool {
+    adblock_setting_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|value| value.trim() != "false")
+        .unwrap_or(true)
+}
+
+fn save_adblock_setting(enabled: bool) {
+    let Some(path) = adblock_setting_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, if enabled { "true" } else { "false" });
 }
 
 fn search_url(query: &str) -> String {
@@ -109,7 +143,7 @@ fn build_page(window: &Window, size: PhysicalSize<u32>, url: &str) -> wry::Resul
         .build_as_child(window)
 }
 
-fn sync_ui(chrome: &WebView, tabs: &[Tab], active_id: u64) {
+fn sync_ui(chrome: &WebView, tabs: &[Tab], active_id: u64, adblock_enabled: bool, blocked_count: u64) {
     let snapshots: Vec<TabSnapshot> = tabs
         .iter()
         .map(|tab| TabSnapshot {
@@ -121,7 +155,7 @@ fn sync_ui(chrome: &WebView, tabs: &[Tab], active_id: u64) {
 
     if let Ok(json) = serde_json::to_string(&snapshots) {
         let script = format!(
-            "window.yamiSetState({{tabs:{json},activeId:{active_id}}});"
+            "window.yamiSetState({{tabs:{json},activeId:{active_id},adBlockEnabled:{adblock_enabled},blockedCount:{blocked_count}}});"
         );
         let _ = chrome.evaluate_script(&script);
     }
@@ -138,6 +172,8 @@ fn set_active_visibility(tabs: &mut [Tab], active_id: u64) {
 fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    let adblock_enabled = Arc::new(AtomicBool::new(load_adblock_setting()));
+    let blocked_count = Arc::new(AtomicU64::new(0));
 
     let window = WindowBuilder::new()
         .with_title("Yami Browser")
@@ -167,7 +203,7 @@ fn main() -> wry::Result<()> {
     }];
     let mut active_id = 1;
     let mut next_id = 2;
-    sync_ui(&chrome, &tabs, active_id);
+    sync_ui(&chrome, &tabs, active_id, adblock_enabled.load(Ordering::Relaxed), blocked_count.load(Ordering::Relaxed));
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -221,6 +257,19 @@ fn main() -> wry::Result<()> {
                             if let Some(webview) = &tab.webview {
                                 let _ = webview.load_url(&url);
                             } else if let Ok(webview) = build_page(&window, window.inner_size(), &url) {
+                                #[cfg(windows)]
+                                {
+                                    let blocked_proxy = proxy.clone();
+                                    if let Err(error) = adblock::install(
+                                        &webview,
+                                        adblock_enabled.clone(),
+                                        move || {
+                                            let _ = blocked_proxy.send_event(UserEvent::AdBlocked);
+                                        },
+                                    ) {
+                                        eprintln!("Ad blocker setup failed: {error}");
+                                    }
+                                }
                                 tab.webview = Some(webview);
                             }
                             active_id = target_id;
@@ -248,11 +297,20 @@ fn main() -> wry::Result<()> {
                             active_id = target_id;
                         }
                     }
+                    "toggle-adblock" => {
+                        let enabled = !adblock_enabled.load(Ordering::Relaxed);
+                        adblock_enabled.store(enabled, Ordering::Relaxed);
+                        save_adblock_setting(enabled);
+                    }
                     _ => {}
                 }
 
                 set_active_visibility(&mut tabs, active_id);
-                sync_ui(&chrome, &tabs, active_id);
+                sync_ui(&chrome, &tabs, active_id, adblock_enabled.load(Ordering::Relaxed), blocked_count.load(Ordering::Relaxed));
+            }
+            Event::UserEvent(UserEvent::AdBlocked) => {
+                blocked_count.fetch_add(1, Ordering::Relaxed);
+                sync_ui(&chrome, &tabs, active_id, adblock_enabled.load(Ordering::Relaxed), blocked_count.load(Ordering::Relaxed));
             }
             Event::WindowEvent {
                 event: WindowEvent::Resized(size),
