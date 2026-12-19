@@ -26,15 +26,15 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
 
+      - name: Generate app icon and installer artwork
+        shell: pwsh
+        run: ./scripts/generate-installer-art.ps1
+
       - name: Build Yami Browser
         run: cargo build --release --target x86_64-pc-windows-msvc
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
-
-      - name: Generate branded installer artwork
-        shell: pwsh
-        run: ./scripts/generate-installer-art.ps1
 
       - name: Create installer
         shell: pwsh
