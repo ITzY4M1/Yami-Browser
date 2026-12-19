@@ -12,7 +12,7 @@ body{position:relative}
 #stars{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:auto;opacity:.9;cursor:crosshair}
 .chrome{position:relative;z-index:2}
 .tabs{height:42px;display:flex;align-items:end;gap:5px;padding:5px 10px 0;background:#0d0e15;border-bottom:1px solid #242333}
-.tab-list{display:flex;align-items:end;gap:5px;min-width:0;flex:1;height:100%;overflow:hidden}
+.tab-list{display:flex;align-items:end;gap:5px;min-width:0;max-width:calc(100% - 55px);flex:0 1 auto;height:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.tab-list::-webkit-scrollbar{display:none}.tabs::after{content:"";flex:1}
 .tab{height:34px;min-width:120px;max-width:220px;display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid transparent;border-radius:9px 9px 0 0;background:#141520;color:#aaa7bc;cursor:pointer;user-select:none}
 .tab.active{background:#202030;border-color:#34314a;border-bottom-color:#202030;color:#fff}
 .tab .tab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left}
