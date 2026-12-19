@@ -186,6 +186,7 @@ fn sync_ui(
     dark_mode_override: bool,
     downloads: &[DownloadSnapshot],
     filter_status: &FilterStatus,
+    filter_engine: &FilterEngine,
 ) {
     let snapshots: Vec<TabSnapshot> = tabs
         .iter()
@@ -200,8 +201,10 @@ fn sync_ui(
         let search_engine_json = serde_json::to_string(search_engine).unwrap();
         let downloads_json = serde_json::to_string(downloads).unwrap();
         let filter_status_json = serde_json::to_string(filter_status).unwrap();
+        let active_url = tabs.iter().find(|tab| tab.id == active_id).map(|tab| tab.url.as_str()).unwrap_or("");
+        let site_whitelisted = filter_engine.is_whitelisted(active_url);
         let script = format!(
-            "window.yamiSetState({{tabs:{json},activeId:{active_id},adBlockEnabled:{adblock_enabled},blockedCount:{blocked_count},sessionRestored:{session_restored},searchEngine:{search_engine_json},darkModeOverride:{dark_mode_override},downloads:{downloads_json},filterStatus:{filter_status_json}}});"
+            "window.yamiSetState({{tabs:{json},activeId:{active_id},adBlockEnabled:{adblock_enabled},blockedCount:{blocked_count},sessionRestored:{session_restored},searchEngine:{search_engine_json},darkModeOverride:{dark_mode_override},downloads:{downloads_json},filterStatus:{filter_status_json},siteWhitelisted:{site_whitelisted}}});"
         );
         let _ = chrome.evaluate_script(&script);
     }
@@ -328,6 +331,7 @@ fn main() -> wry::Result<()> {
     let filter_engine = Arc::new(FilterEngine::new());
     let mut filter_status = filter_engine.status();
     if filter_engine.needs_update() {
+        filter_status.updating = true;
         let engine = filter_engine.clone();
         let update_proxy = proxy.clone();
         std::thread::spawn(move || {
@@ -375,7 +379,7 @@ fn main() -> wry::Result<()> {
         &chrome, &tabs, active_id,
         adblock_enabled.load(Ordering::Relaxed),
         blocked_count.load(Ordering::Relaxed),
-        session_restored, &search_engine, dark_mode_override, &downloads, &filter_status,
+        session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
     );
 
     event_loop.run(move |event, _, control_flow| {
@@ -497,8 +501,16 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     }
+                    "toggle-whitelist" => {
+                        if let Some(tab) = tabs.iter().find(|tab| tab.id == target_id) {
+                            if let Err(error) = filter_engine.toggle_whitelist(&tab.url) {
+                                eprintln!("Could not update site exception: {error}");
+                            }
+                        }
+                    }
                     "update-filters" => {
                         if !filter_engine.status().updating {
+                            filter_status.updating = true;
                             let engine = filter_engine.clone();
                             let update_proxy = proxy.clone();
                             std::thread::spawn(move || {
