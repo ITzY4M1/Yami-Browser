@@ -9,7 +9,7 @@ if (scripts.length === 0) {
 }
 
 for (let index = 0; index < scripts.length; index += 1) {
-  new vm.Script(scripts[index][1], { filename: \`ui/app.html#script-\${index + 1}\` });
+  new vm.Script(scripts[index][1], { filename: "ui/app.html#script-" + (index + 1) });
 }
 
-console.log(\`Validated \${scripts.length} inline browser script(s).\`);
+console.log("Validated " + scripts.length + " inline browser script(s).");
