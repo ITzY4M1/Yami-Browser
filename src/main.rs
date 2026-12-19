@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tao::{
     dpi::{LogicalPosition, LogicalSize, PhysicalSize},
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    event_loop::{ControlFlow, EventLoopBuilder},
     window::{Window, WindowBuilder},
 };
 use std::{
@@ -136,9 +136,9 @@ fn bounds(size: PhysicalSize<u32>, scale_factor: f64, top: bool) -> Rect {
 }
 
 fn build_page(window: &Window, size: PhysicalSize<u32>, url: &str) -> wry::Result<WebView> {
+    let _ = url;
     WebViewBuilder::new()
         .with_bounds(bounds(size, window.scale_factor(), false))
-        .with_url(url)
         .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
         .build_as_child(window)
 }
@@ -270,6 +270,8 @@ fn main() -> wry::Result<()> {
                                         eprintln!("Ad blocker setup failed: {error}");
                                     }
                                 }
+                                // Install request filters before the first real navigation.
+                                let _ = webview.load_url(&url);
                                 tab.webview = Some(webview);
                             }
                             active_id = target_id;
