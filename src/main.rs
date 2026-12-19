@@ -17,7 +17,17 @@ use std::{
     },
 };
 use url::Url;
-use wry::{Rect, WebView, WebViewBuilder};
+use webview2_com::{
+    take_pwstr, BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
+    StateChangedEventHandler,
+    Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE,
+        COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
+        COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
+    },
+};
+use windows::core::PWSTR;
+use wry::{Rect, WebView, WebViewBuilder, WebViewExtWindows};
 
 const CHROME_HEIGHT: u32 = 104;
 
@@ -28,10 +38,22 @@ struct BrowserMessage {
     value: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct DownloadSnapshot {
+    id: u64,
+    name: String,
+    url: String,
+    path: String,
+    received: u64,
+    total: u64,
+    status: String,
+}
+
 #[derive(Debug)]
 enum UserEvent {
     Command(BrowserMessage),
     AdBlocked,
+    DownloadUpdated(DownloadSnapshot),
 }
 
 struct Tab {
@@ -155,6 +177,7 @@ fn sync_ui(
     session_restored: bool,
     search_engine: &str,
     dark_mode_override: bool,
+    downloads: &[DownloadSnapshot],
 ) {
     let snapshots: Vec<TabSnapshot> = tabs
         .iter()
@@ -167,11 +190,117 @@ fn sync_ui(
 
     if let Ok(json) = serde_json::to_string(&snapshots) {
         let search_engine_json = serde_json::to_string(search_engine).unwrap();
+        let downloads_json = serde_json::to_string(downloads).unwrap();
         let script = format!(
-            "window.yamiSetState({{tabs:{json},activeId:{active_id},adBlockEnabled:{adblock_enabled},blockedCount:{blocked_count},sessionRestored:{session_restored},searchEngine:{search_engine_json},darkModeOverride:{dark_mode_override}}});"
+            "window.yamiSetState({{tabs:{json},activeId:{active_id},adBlockEnabled:{adblock_enabled},blockedCount:{blocked_count},sessionRestored:{session_restored},searchEngine:{search_engine_json},darkModeOverride:{dark_mode_override},downloads:{downloads_json}}});"
         );
         let _ = chrome.evaluate_script(&script);
     }
+}
+
+
+fn download_status(state: COREWEBVIEW2_DOWNLOAD_STATE) -> String {
+    if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+        "Completed".to_string()
+    } else if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+        "Interrupted".to_string()
+    } else {
+        "In progress".to_string()
+    }
+}
+
+#[cfg(windows)]
+fn install_download_handler(
+    webview: &WebView,
+    proxy: tao::event_loop::EventLoopProxy<UserEvent>,
+    operations: Rc<RefCell<HashMap<u64, webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation>>>,
+    next_download_id: Arc<AtomicU64>,
+) -> Result<(), String> {
+    let core = webview.webview();
+    let core4 = core.cast::<ICoreWebView2_4>()
+        .map_err(|error| format!("WebView2 downloads are unavailable: {error}"))?;
+
+    let handler = DownloadStartingEventHandler::create(Box::new(move |_sender, args| {
+        let Some(args) = args else { return Ok(()); };
+        let operation = unsafe { args.DownloadOperation()? };
+        let id = next_download_id.fetch_add(1, Ordering::Relaxed);
+
+        let mut uri = PWSTR::null();
+        unsafe { operation.Uri(&mut uri)?; }
+        let url = take_pwstr(uri);
+        let mut file_path = PWSTR::null();
+        unsafe { operation.ResultFilePath(&mut file_path)?; }
+        let path = take_pwstr(file_path);
+        let name = std::path::Path::new(&path)
+            .file_name().map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Download".to_string());
+
+        operations.borrow_mut().insert(id, operation.clone());
+        let mut received = 0u64;
+        let mut total = 0u64;
+        unsafe {
+            operation.BytesReceived(&mut received)?;
+            operation.TotalBytesToReceive(&mut total)?;
+        }
+        let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+        unsafe { operation.State(&mut state)?; }
+        let initial = DownloadSnapshot {
+            id, name, url, path, received, total, status: download_status(state),
+        };
+        let _ = proxy.send_event(UserEvent::DownloadUpdated(initial.clone()));
+
+        let bytes_proxy = proxy.clone();
+        let bytes_operation = operation.clone();
+        let bytes_initial = initial.clone();
+        let bytes_handler = BytesReceivedChangedEventHandler::create(Box::new(move |_sender, _args| {
+            let mut received = 0u64;
+            let mut total = 0u64;
+            let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+            unsafe {
+                bytes_operation.BytesReceived(&mut received)?;
+                bytes_operation.TotalBytesToReceive(&mut total)?;
+                bytes_operation.State(&mut state)?;
+            }
+            let mut update = bytes_initial.clone();
+            update.received = received;
+            update.total = total;
+            update.status = download_status(state);
+            let _ = bytes_proxy.send_event(UserEvent::DownloadUpdated(update));
+            Ok(())
+        }));
+        let mut bytes_token = 0;
+        unsafe { operation.add_BytesReceivedChanged(&bytes_handler, &mut bytes_token)?; }
+
+        let state_proxy = proxy.clone();
+        let state_operation = operation.clone();
+        let state_initial = initial.clone();
+        let state_handler = StateChangedEventHandler::create(Box::new(move |_sender, _args| {
+            let mut received = 0u64;
+            let mut total = 0u64;
+            let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+            unsafe {
+                state_operation.BytesReceived(&mut received)?;
+                state_operation.TotalBytesToReceive(&mut total)?;
+                state_operation.State(&mut state)?;
+            }
+            let mut update = state_initial.clone();
+            update.received = received;
+            update.total = total;
+            update.status = download_status(state);
+            let _ = state_proxy.send_event(UserEvent::DownloadUpdated(update));
+            Ok(())
+        }));
+        let mut state_token = 0;
+        unsafe { operation.add_StateChanged(&state_handler, &mut state_token)?; }
+
+        unsafe { args.SetHandled(true)?; }
+        Ok(())
+    }));
+
+    let mut token = 0;
+    unsafe { core4.add_DownloadStarting(&handler, &mut token) }
+        .map_err(|error| format!("Failed to register download manager: {error}"))?;
+    Ok(())
 }
 
 fn set_active_visibility(tabs: &mut [Tab], active_id: u64, menu_open: bool) {
@@ -219,12 +348,15 @@ fn main() -> wry::Result<()> {
     let mut menu_open = false;
     let mut session_restored = false;
     let mut search_engine = "google".to_string();
+    let download_operations: Rc<RefCell<HashMap<u64, webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation>>> = Rc::new(RefCell::new(HashMap::new()));
+    let download_counter = Arc::new(AtomicU64::new(1));
+    let mut downloads: Vec<DownloadSnapshot> = Vec::new();
     let mut dark_mode_override = false;
     sync_ui(
         &chrome, &tabs, active_id,
         adblock_enabled.load(Ordering::Relaxed),
         blocked_count.load(Ordering::Relaxed),
-        session_restored, &search_engine, dark_mode_override,
+        session_restored, &search_engine, dark_mode_override, &downloads,
     );
 
     event_loop.run(move |event, _, control_flow| {
@@ -292,7 +424,11 @@ fn main() -> wry::Result<()> {
                                         eprintln!("Ad blocker setup failed: {error}");
                                     }
                                 }
-                                // Install request filters before the first real navigation.
+                                // Install request filters and download events before navigation.
+                                #[cfg(windows)]
+                                if let Err(error) = install_download_handler(
+                                    &webview, proxy.clone(), download_operations.clone(), download_counter.clone(),
+                                ) { eprintln!("Download manager setup failed: {error}"); }
                                 let _ = webview.load_url(&url);
                                 tab.webview = Some(webview);
                             }
@@ -319,6 +455,26 @@ fn main() -> wry::Result<()> {
                             tab.url.clear();
                             tab.webview = None;
                             active_id = target_id;
+                        }
+                    }
+                    "download-pause" | "download-resume" | "download-cancel" => {
+                        if let Some(id) = message.value.as_deref().and_then(|value| value.parse::<u64>().ok()) {
+                            if let Some(operation) = download_operations.borrow().get(&id) {
+                                match message.command.as_str() {
+                                    "download-pause" => { let _ = unsafe { operation.Pause() }; }
+                                    "download-resume" => { let _ = unsafe { operation.Resume() }; }
+                                    _ => { let _ = unsafe { operation.Cancel() }; }
+                                }
+                            }
+                        }
+                    }
+                    "download-open-folder" => {
+                        if let Some(id) = message.value.as_deref().and_then(|value| value.parse::<u64>().ok()) {
+                            if let Some(item) = downloads.iter().find(|item| item.id == id) {
+                                if let Some(parent) = std::path::Path::new(&item.path).parent() {
+                                    let _ = std::process::Command::new("explorer").arg(parent).spawn();
+                                }
+                            }
                         }
                     }
                     "toggle-adblock" => {
@@ -378,6 +534,9 @@ fn main() -> wry::Result<()> {
                                             &webview, adblock_enabled.clone(),
                                             move || { let _ = blocked_proxy.send_event(UserEvent::AdBlocked); },
                                         ) { eprintln!("Ad blocker setup failed: {error}"); }
+                                        if let Err(error) = install_download_handler(
+                                            &webview, proxy.clone(), download_operations.clone(), download_counter.clone(),
+                                        ) { eprintln!("Download manager setup failed: {error}"); }
                                         let _ = webview.load_url(&url);
                                         tab.webview = Some(webview);
                                     }
