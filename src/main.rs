@@ -1,26 +1,41 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tao::{
+    dpi::{LogicalPosition, LogicalSize, PhysicalSize},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    window::WindowBuilder,
+    window::{Window, WindowBuilder},
 };
 use url::Url;
-use wry::WebViewBuilder;
+use wry::{Rect, WebView, WebViewBuilder};
 
-#[derive(Debug)]
-enum UserEvent {
-    Navigate(String),
-    Back,
-    Forward,
-    Reload,
-}
+const CHROME_HEIGHT: u32 = 104;
 
 #[derive(Debug, Deserialize)]
 struct BrowserMessage {
     command: String,
+    id: Option<u64>,
     value: Option<String>,
+}
+
+#[derive(Debug)]
+enum UserEvent {
+    Command(BrowserMessage),
+}
+
+struct Tab {
+    id: u64,
+    title: String,
+    url: String,
+    webview: Option<WebView>,
+}
+
+#[derive(Serialize)]
+struct TabSnapshot {
+    id: u64,
+    title: String,
+    url: String,
 }
 
 fn destination(input: &str) -> String {
@@ -53,56 +68,186 @@ fn destination(input: &str) -> String {
     }
 }
 
+fn page_title(url: &str) -> String {
+    Url::parse(url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(str::to_string))
+        .unwrap_or_else(|| "New Tab".to_string())
+}
+
+fn bounds(size: PhysicalSize<u32>, scale_factor: f64, top: bool) -> Rect {
+    let logical = size.to_logical::<u32>(scale_factor);
+    let y = if top { 0 } else { CHROME_HEIGHT };
+    let height = if top {
+        logical.height
+    } else {
+        logical.height.saturating_sub(CHROME_HEIGHT)
+    };
+
+    Rect {
+        position: LogicalPosition::new(0, y).into(),
+        size: LogicalSize::new(logical.width, height.max(1)).into(),
+    }
+}
+
+fn build_page(window: &Window, size: PhysicalSize<u32>, url: &str) -> wry::Result<WebView> {
+    WebViewBuilder::new()
+        .with_bounds(bounds(size, window.scale_factor(), false))
+        .with_url(url)
+        .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
+        .build_as_child(window)
+}
+
+fn sync_ui(chrome: &WebView, tabs: &[Tab], active_id: u64) {
+    let snapshots: Vec<TabSnapshot> = tabs
+        .iter()
+        .map(|tab| TabSnapshot {
+            id: tab.id,
+            title: tab.title.clone(),
+            url: tab.url.clone(),
+        })
+        .collect();
+
+    if let Ok(json) = serde_json::to_string(&snapshots) {
+        let script = format!(
+            "window.yamiSetState({{tabs:{json},activeId:{active_id}}});"
+        );
+        let _ = chrome.evaluate_script(&script);
+    }
+}
+
+fn set_active_visibility(tabs: &mut [Tab], active_id: u64) {
+    for tab in tabs {
+        if let Some(webview) = &tab.webview {
+            let _ = webview.set_visible(tab.id == active_id);
+        }
+    }
+}
+
 fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
     let window = WindowBuilder::new()
         .with_title("Yami Browser")
-        .with_inner_size(tao::dpi::LogicalSize::new(1280.0, 800.0))
-        .with_min_inner_size(tao::dpi::LogicalSize::new(720.0, 480.0))
+        .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        .with_min_inner_size(LogicalSize::new(720.0, 480.0))
         .build(&event_loop)
         .expect("failed to create the Yami Browser window");
 
-    let chrome_script = include_str!("../ui/browser_chrome.js");
-    let webview = WebViewBuilder::new()
-        .with_url("https://www.google.com")
-        .with_initialization_script(chrome_script)
+    let initial_size = window.inner_size();
+    let chrome_proxy = proxy.clone();
+    let chrome = WebViewBuilder::new()
+        .with_bounds(bounds(initial_size, window.scale_factor(), true))
+        .with_html(include_str!("../ui/app.html"))?
         .with_ipc_handler(move |request| {
             if let Ok(message) = serde_json::from_str::<BrowserMessage>(request.body()) {
-                let event = match message.command.as_str() {
-                    "navigate" => message.value.map(UserEvent::Navigate),
-                    "back" => Some(UserEvent::Back),
-                    "forward" => Some(UserEvent::Forward),
-                    "reload" => Some(UserEvent::Reload),
-                    "home" => Some(UserEvent::Navigate("https://www.google.com".to_string())),
-                    _ => None,
-                };
-
-                if let Some(event) = event {
-                    let _ = proxy.send_event(event);
-                }
+                let _ = chrome_proxy.send_event(UserEvent::Command(message));
             }
         })
-        .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
-        .build(&window)?;
+        .build_as_child(&window)?;
+
+    let mut tabs = vec![Tab {
+        id: 1,
+        title: "New Tab".to_string(),
+        url: String::new(),
+        webview: None,
+    }];
+    let mut active_id = 1;
+    let mut next_id = 2;
+    sync_ui(&chrome, &tabs, active_id);
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
 
         match event {
-            Event::UserEvent(UserEvent::Navigate(input)) => {
-                let url = destination(&input);
-                let _ = webview.load_url(&url);
+            Event::UserEvent(UserEvent::Command(message)) => {
+                let target_id = message.id.unwrap_or(active_id);
+
+                match message.command.as_str() {
+                    "new-tab" => {
+                        let id = next_id;
+                        next_id += 1;
+                        tabs.push(Tab {
+                            id,
+                            title: "New Tab".to_string(),
+                            url: String::new(),
+                            webview: None,
+                        });
+                        active_id = id;
+                    }
+                    "switch-tab" => {
+                        if tabs.iter().any(|tab| tab.id == target_id) {
+                            active_id = target_id;
+                        }
+                    }
+                    "close-tab" => {
+                        if tabs.len() > 1 {
+                            if let Some(index) = tabs.iter().position(|tab| tab.id == target_id) {
+                                tabs.remove(index);
+                                if active_id == target_id {
+                                    active_id = tabs[index.min(tabs.len() - 1)].id;
+                                }
+                            }
+                        } else if let Some(tab) = tabs.first_mut() {
+                            tab.title = "New Tab".to_string();
+                            tab.url.clear();
+                            tab.webview = None;
+                            active_id = tab.id;
+                        }
+                    }
+                    "navigate" => {
+                        if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == target_id) {
+                            let url = destination(message.value.as_deref().unwrap_or_default());
+                            tab.title = page_title(&url);
+                            tab.url = url.clone();
+
+                            if let Some(webview) = &tab.webview {
+                                let _ = webview.load_url(&url);
+                            } else if let Ok(webview) = build_page(&window, window.inner_size(), &url) {
+                                tab.webview = Some(webview);
+                            }
+                            active_id = target_id;
+                        }
+                    }
+                    "back" | "forward" | "reload" => {
+                        if let Some(Some(webview)) = tabs
+                            .iter()
+                            .find(|tab| tab.id == target_id)
+                            .map(|tab| tab.webview.as_ref())
+                        {
+                            let script = match message.command.as_str() {
+                                "back" => "history.back();",
+                                "forward" => "history.forward();",
+                                _ => "location.reload();",
+                            };
+                            let _ = webview.evaluate_script(script);
+                        }
+                    }
+                    "home" => {
+                        if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == target_id) {
+                            tab.title = "New Tab".to_string();
+                            tab.url.clear();
+                            tab.webview = None;
+                            active_id = target_id;
+                        }
+                    }
+                    _ => {}
+                }
+
+                set_active_visibility(&mut tabs, active_id);
+                sync_ui(&chrome, &tabs, active_id);
             }
-            Event::UserEvent(UserEvent::Back) => {
-                let _ = webview.evaluate_script("history.back();");
-            }
-            Event::UserEvent(UserEvent::Forward) => {
-                let _ = webview.evaluate_script("history.forward();");
-            }
-            Event::UserEvent(UserEvent::Reload) => {
-                let _ = webview.evaluate_script("location.reload();");
+            Event::WindowEvent {
+                event: WindowEvent::Resized(size),
+                ..
+            } => {
+                let _ = chrome.set_bounds(bounds(size, window.scale_factor(), true));
+                for tab in &tabs {
+                    if let Some(webview) = &tab.webview {
+                        let _ = webview.set_bounds(bounds(size, window.scale_factor(), false));
+                    }
+                }
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
