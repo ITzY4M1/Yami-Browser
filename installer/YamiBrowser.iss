@@ -9,6 +9,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL=https://github.com/johnverycool02-cyber/Yami-Browser
+SetupIconFile=..\assets\yami.ico
 AppSupportURL=https://github.com/johnverycool02-cyber/Yami-Browser/issues
 DefaultDirName={autopf}\Yami Browser
 DefaultGroupName=Yami Browser
@@ -29,7 +30,7 @@ SetupLogging=yes
 
 [Messages]
 WelcomeLabel1=Welcome to Yami Browser Setup
-WelcomeLabel2=Your next favorite place on the web.\n\nA calm, focused browser with a dark look and Google Search, powered by WebView2.
+WelcomeLabel2=Your next favorite place on the web.\n\nA clean monochrome browser with Google Search, powered by WebView2.
 FinishedHeadingLabel=Yami Browser is ready!
 FinishedLabel=Yami Browser has been installed on your computer.\n\nClick Finish to close Setup and start browsing.
 
