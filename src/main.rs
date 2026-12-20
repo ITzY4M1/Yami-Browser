@@ -87,6 +87,33 @@ fn adblock_setting_path() -> Option<PathBuf> {
         .map(|path| path.join("YamiBrowser").join("adblock.txt"))
 }
 
+const LEGAL_VERSION: &str = "1.0";
+
+fn legal_acceptance_path() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|path| path.join("YamiBrowser").join("legal-acceptance.txt"))
+}
+
+fn load_legal_acceptance() -> bool {
+    legal_acceptance_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|value| value.trim() == LEGAL_VERSION)
+        .unwrap_or(false)
+}
+
+fn save_legal_acceptance() -> bool {
+    let Some(path) = legal_acceptance_path() else {
+        return false;
+    };
+    if let Some(parent) = path.parent() {
+        if std::fs::create_dir_all(parent).is_err() {
+            return false;
+        }
+    }
+    std::fs::write(path, LEGAL_VERSION).is_ok()
+}
+
 fn load_adblock_setting() -> bool {
     adblock_setting_path()
         .and_then(|path| std::fs::read_to_string(path).ok())
@@ -389,8 +416,13 @@ fn main() -> wry::Result<()> {
 
     let initial_size = window.inner_size();
     let chrome_proxy = proxy.clone();
+    let legal_already_accepted = load_legal_acceptance();
+    let legal_init_script = format!("window.__YAMI_LEGAL_ACCEPTED = {};",
+        if legal_already_accepted { "true" } else { "false" }
+    );
     let chrome = WebViewBuilder::new()
         .with_bounds(bounds(initial_size, window.scale_factor(), true))
+        .with_initialization_script(&legal_init_script)
         .with_html(include_str!("../ui/app.html"))
         .with_ipc_handler(move |request| {
             if let Ok(message) = serde_json::from_str::<BrowserMessage>(request.body()) {
@@ -563,6 +595,12 @@ fn main() -> wry::Result<()> {
                                 let _ = update_proxy.send_event(UserEvent::FilterListsDownloaded(result));
                             });
                         }
+                    }
+                    "accept-legal" => {
+                        let saved = save_legal_acceptance();
+                        let result = if saved { "true" } else { "false" };
+                        let script = format!("window.yamiLegalAcceptedByHost && window.yamiLegalAcceptedByHost({result});");
+                        let _ = chrome.evaluate_script(&script);
                     }
                     "toggle-adblock" => {
                         let enabled = !adblock_enabled.load(Ordering::Relaxed);
