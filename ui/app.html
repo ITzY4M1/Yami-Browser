@@ -487,6 +487,7 @@ body.webpage-active #stars{display:none}
       : (Array.isArray(appData.session) ? appData.session : []);
     lastPersistedSession = JSON.stringify(session);
     appData.site_zoom ||= {};
+    appData.site_permissions ||= {};
     appData.tab_groups ||= [];
     send("save-app-data",null,JSON.stringify({
       schema_version:1,
@@ -495,6 +496,7 @@ body.webpage-active #stars{display:none}
       shortcuts,
       session,
       site_zoom:appData.site_zoom,
+      site_permissions:appData.site_permissions,
       tab_groups:appData.tab_groups,
       notes:appData.notes||"",
       settings:{
@@ -582,6 +584,27 @@ body.webpage-active #stars{display:none}
     send("set-zoom",state.activeId,String(next));
     if(browserPopover.classList.contains("open")&&popoverMode==="settings")renderPopover("settings");
   }
+  function setSitePermission(kind,value){
+    const host=currentSiteHost();
+    if(!host){showShortcutStatus("Open a website before changing its permissions.",true);return;}
+    send("set-site-permission",state.activeId,JSON.stringify({kind,state:value}));
+    showShortcutStatus("Updating "+kind+" permission for "+host+"…");
+  }
+  window.yamiSitePermissionUpdated=(kind,host,value,success)=>{
+    const status=document.getElementById("shortcut-status");
+    if(success){
+      appData.site_permissions ||= {};
+      appData.site_permissions[host] ||= {};
+      if(value==="default")delete appData.site_permissions[host][kind];
+      else appData.site_permissions[host][kind]=value;
+      if(!Object.keys(appData.site_permissions[host]).length)delete appData.site_permissions[host];
+      if(status){status.textContent=kind+" permission updated for "+host+".";status.style.color="#aaa";}
+    }else if(status){
+      status.textContent="Could not update "+kind+" permission. Check WebView2 support.";
+      status.style.color="#ff8585";
+    }
+    if(browserPopover.classList.contains("open")&&popoverMode==="settings")renderPopover("settings");
+  };
   function groupForUrl(url){
     return (appData.tab_groups||[]).find(group=>group.urls?.includes(url));
   }
@@ -763,6 +786,19 @@ body.webpage-active #stars{display:none}
       const motionToggle=document.createElement("input");motionToggle.type="checkbox";motionToggle.checked=settings.animationsEnabled;
       motionToggle.addEventListener("change",()=>{settings.animationsEnabled=motionToggle.checked;saveSettings();});
       motionRow.append(motionLabel,motionToggle);popoverContent.append(motionRow);
+      const permissionHeading=document.createElement("div");permissionHeading.className="popover-note";permissionHeading.textContent=currentSiteHost()?"Site permissions · "+currentSiteHost():"Site permissions · Open a website first";popoverContent.append(permissionHeading);
+      for(const [kind,labelText] of [["camera","Camera"],["microphone","Microphone"],["geolocation","Location"],["notifications","Notifications"]]){
+        const permissionRow=document.createElement("label");permissionRow.className="settings-row";
+        const permissionLabel=document.createElement("span");permissionLabel.textContent=labelText;
+        const permissionSelect=document.createElement("select");
+        [["default","Ask"],["allow","Allow"],["deny","Block"]].forEach(([value,name])=>{const option=document.createElement("option");option.value=value;option.textContent=name;permissionSelect.append(option);});
+        const host=currentSiteHost();
+        permissionSelect.value=host?(appData.site_permissions?.[host]?.[kind]||"default"):"default";
+        permissionSelect.disabled=!host;
+        permissionSelect.addEventListener("change",()=>setSitePermission(kind,permissionSelect.value));
+        permissionRow.append(permissionLabel,permissionSelect);popoverContent.append(permissionRow);
+      }
+      const permissionNote=document.createElement("div");permissionNote.className="popover-note";permissionNote.textContent="Permissions apply to the current site. Windows may still ask for device access.";popoverContent.append(permissionNote);
       const transferHeading=document.createElement("div");transferHeading.className="popover-note";transferHeading.textContent="Bookmarks";popoverContent.append(transferHeading);
       const exportButton=document.createElement("button");exportButton.className="menu-item";exportButton.type="button";exportButton.textContent="Export bookmarks (HTML)";exportButton.addEventListener("click",exportBookmarks);popoverContent.append(exportButton);
       const importButton=document.createElement("button");importButton.className="menu-item";importButton.type="button";importButton.textContent="Import bookmarks (HTML)";importButton.addEventListener("click",()=>bookmarkImport.click());popoverContent.append(importButton);
