@@ -21,6 +21,7 @@ pub struct AppData {
     pub shortcuts: Vec<Shortcut>,
     pub session: Vec<String>,
     pub site_zoom: HashMap<String, u16>,
+    pub site_permissions: HashMap<String, HashMap<String, String>>,
     pub tab_groups: Vec<TabGroup>,
     pub notes: String,
     pub settings: BrowserSettings,
@@ -39,6 +40,7 @@ impl Default for AppData {
             ],
             session: Vec::new(),
             site_zoom: HashMap::new(),
+            site_permissions: HashMap::new(),
             tab_groups: Vec::new(),
             notes: String::new(),
             settings: BrowserSettings::default(),
@@ -128,6 +130,15 @@ impl AppData {
 
         self.site_zoom.retain(|host, zoom| {
             !host.trim().is_empty() && host.len() <= 253 && (50..=200).contains(zoom)
+        });
+        self.site_permissions.retain(|host, permissions| {
+            !host.trim().is_empty() && host.len() <= 253 && {
+                permissions.retain(|kind, state| {
+                    ["camera", "microphone", "geolocation", "notifications"].contains(&kind.as_str())
+                        && ["allow", "deny"].contains(&state.as_str())
+                });
+                !permissions.is_empty()
+            }
         });
         self.tab_groups.retain(|group| !group.name.trim().is_empty() && group.name.chars().count() <= 32);
         for group in &mut self.tab_groups {
