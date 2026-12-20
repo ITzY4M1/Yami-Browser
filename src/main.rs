@@ -356,6 +356,19 @@ fn install_download_handler(
     Ok(())
 }
 
+fn site_zoom_level(app_data: &AppData, url: &str) -> u16 {
+    Url::parse(url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(str::to_string))
+        .and_then(|host| app_data.site_zoom.get(&host).copied())
+        .unwrap_or(100)
+}
+
+fn apply_site_zoom(webview: &WebView, url: &str, app_data: &AppData) {
+    let factor = f64::from(site_zoom_level(app_data, url)) / 100.0;
+    let _ = unsafe { webview.controller().SetZoomFactor(factor) };
+}
+
 fn raise_webview(webview: &WebView) {
     unsafe {
         let _ = SetWindowPos(webview.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
@@ -548,6 +561,7 @@ fn main() -> wry::Result<()> {
                                 if let Err(error) = install_download_handler(
                                     &webview, proxy.clone(), download_operations.clone(), download_counter.clone(),
                                 ) { eprintln!("Download manager setup failed: {error}"); }
+                                apply_site_zoom(&webview, &url, &app_data);
                                 let _ = webview.load_url(&url);
                                 tab.webview = Some(webview);
                             }
@@ -670,6 +684,24 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     }
+                    "set-zoom" => {
+                        if let Some(zoom) = message.value.as_deref().and_then(|value| value.parse::<u16>().ok()) {
+                            let zoom = zoom.clamp(50, 200);
+                            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == target_id) {
+                                if let Some(host) = Url::parse(&tab.url).ok().and_then(|parsed| parsed.host_str().map(str::to_string)) {
+                                    if zoom == 100 {
+                                        app_data.site_zoom.remove(&host);
+                                    } else {
+                                        app_data.site_zoom.insert(host, zoom);
+                                    }
+                                    let _ = save_app_data(&app_data);
+                                    if let Some(webview) = &tab.webview {
+                                        let _ = unsafe { webview.controller().SetZoomFactor(f64::from(zoom) / 100.0) };
+                                    }
+                                }
+                            }
+                        }
+                    }
                     "toggle-dark-mode" => {
                         dark_mode_override = !dark_mode_override;
                         if let Some(Some(webview)) = tabs.iter().find(|tab| tab.id == target_id).map(|tab| tab.webview.as_ref()) {
@@ -719,6 +751,7 @@ fn main() -> wry::Result<()> {
                                         if let Err(error) = install_download_handler(
                                             &webview, proxy.clone(), download_operations.clone(), download_counter.clone(),
                                         ) { eprintln!("Download manager setup failed: {error}"); }
+                                        apply_site_zoom(&webview, &url, &app_data);
                                         let _ = webview.load_url(&url);
                                         tab.webview = Some(webview);
                                     }
