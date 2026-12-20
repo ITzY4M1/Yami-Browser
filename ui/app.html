@@ -110,6 +110,25 @@ body.webpage-active #stars{display:none}
 .privacy-stat strong{display:block;font-size:24px;color:#fff}
 .privacy-stat small{color:#999}
 
+/* First-run terms acknowledgement */
+.legal-overlay{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:22px;background:#000d;backdrop-filter:blur(12px)}
+.legal-overlay.open{display:flex}
+.legal-panel{width:min(680px,100%);max-height:min(88vh,780px);display:flex;flex-direction:column;border:1px solid #444;border-radius:18px;background:#101010;box-shadow:0 24px 90px #000d;overflow:hidden}
+.legal-header{padding:24px 26px 16px;border-bottom:1px solid #292929}
+.legal-eyebrow{color:#aaa;font-size:10px;letter-spacing:2.5px;text-transform:uppercase}
+.legal-header h1{margin:8px 0 7px;color:#fff;font-size:25px;font-weight:650}
+.legal-header p{margin:0;color:#aaa;font-size:12px;line-height:1.6}
+.legal-content{padding:18px 26px;overflow:auto;color:#c8c8c8;font-size:12px;line-height:1.75}
+.legal-content h2{margin:15px 0 5px;color:#fff;font-size:14px}.legal-content h2:first-child{margin-top:0}
+.legal-content p{margin:5px 0 10px}
+.legal-footer{padding:15px 26px 20px;border-top:1px solid #292929;background:#111}
+.legal-check{display:flex;align-items:flex-start;gap:10px;color:#ddd;font-size:12px;line-height:1.5;cursor:pointer}
+.legal-check input{width:16px;height:16px;flex:none;margin:1px 0 0;accent-color:#fff}
+.legal-actions{display:flex;justify-content:flex-end;align-items:center;gap:9px;margin-top:14px}
+.legal-version{margin-right:auto;color:#777;font-size:10px}
+.legal-accept{min-width:150px;height:38px;padding:0 16px;border:1px solid #777;border-radius:9px;background:#f2f2f2;color:#111;font-weight:650;cursor:pointer}
+.legal-accept:disabled{border-color:#333;background:#292929;color:#777;cursor:not-allowed}
+@media(max-width:600px){.legal-overlay{padding:10px}.legal-panel{max-height:94vh}.legal-header,.legal-content,.legal-footer{padding-left:17px;padding-right:17px}.legal-header h1{font-size:21px}}
 </style>
 </head>
 <body>
@@ -157,6 +176,31 @@ body.webpage-active #stars{display:none}
     <div class="home-hint">Discover More Faster</div>
   </div>
 </section>
+<div class="legal-overlay" id="legal-overlay" role="dialog" aria-modal="true" aria-labelledby="legal-title">
+  <section class="legal-panel">
+    <header class="legal-header"><div class="legal-eyebrow">Yami Browser · First launch</div><h1 id="legal-title">Before you start browsing</h1><p>Please review the Terms of Use and Privacy Notice. You must accept them once to continue.</p></header>
+    <div class="legal-content" id="legal-content">
+      <h2>Terms of Use</h2>
+      <p><strong>1. About Yami Browser.</strong> Yami Browser is an early-stage, open-source browser for Windows. Features may change, be unavailable, or contain bugs.</p>
+      <p><strong>2. Your use.</strong> You are responsible for the websites you visit, files you download, and content you submit to third-party services. Follow applicable laws and service terms.</p>
+      <p><strong>3. Third-party services.</strong> Yami Browser does not own or control websites, search providers, downloads, or third-party content. Their own terms and privacy policies apply.</p>
+      <p><strong>4. Ad blocking.</strong> The built-in blocker uses community filter lists and may miss ads or block some site content. It is not a security guarantee.</p>
+      <p><strong>5. Availability.</strong> The browser is provided “as is” and “as available”, without guarantees of uninterrupted operation or suitability. Rights that cannot legally be limited remain unaffected.</p>
+      <p><strong>6. Updates.</strong> Features and these terms may change as the project develops. This first-launch acknowledgement is stored on this device.</p>
+      <h2>Privacy Notice</h2>
+      <p><strong>1. No Yami account.</strong> Yami Browser has no Yami account, sign-in, or cloud-sync service.</p>
+      <p><strong>2. Local data.</strong> Bookmarks, history, shortcuts, preferences, and session information are stored in the local WebView2 profile on your device. Websites may store their own cookies and site data.</p>
+      <p><strong>3. Network requests.</strong> Websites you visit receive normal connection information. Search queries go to your selected search provider. The ad blocker may download community filter lists.</p>
+      <p><strong>4. No Yami cloud backup.</strong> Yami Browser does not send your bookmarks or history to a Yami server. Your device or other software may separately back up local data.</p>
+      <p><strong>5. Your choices.</strong> You can manage bookmarks and history in the browser and clear website data through the WebView2 profile or Windows tools. Clearing app data may remove locally stored information.</p>
+      <p><em>This notice describes the current project implementation in plain language; it is not legal advice.</em></p>
+    </div>
+    <footer class="legal-footer">
+      <label class="legal-check"><input type="checkbox" id="legal-checkbox"><span>I have read and agree to the Terms of Use and acknowledge the Privacy Notice.</span></label>
+      <div class="legal-actions"><span class="legal-version">Agreement version 1.0</span><button class="legal-accept" id="legal-accept" type="button" disabled>Accept & Continue</button></div>
+    </footer>
+  </section>
+</div>
 <div class="shortcut-editor" id="shortcut-editor" role="dialog" aria-modal="true" aria-labelledby="shortcut-title">
   <div class="shortcut-panel">
     <h2 id="shortcut-title">Manage Shortcuts</h2>
@@ -174,6 +218,24 @@ body.webpage-active #stars{display:none}
 <script>
 (() => {
   const send = (command, id, value) => window.ipc.postMessage(JSON.stringify({command,id,value}));
+  // Show the agreement only until it has been accepted in this WebView2 profile.
+  const LEGAL_VERSION = "1.0";
+  const legalOverlay = document.getElementById("legal-overlay");
+  const legalCheckbox = document.getElementById("legal-checkbox");
+  const legalAccept = document.getElementById("legal-accept");
+  let legalAccepted = false;
+  try { legalAccepted = localStorage.getItem("yami.legal.acceptedVersion") === LEGAL_VERSION; } catch (_) {}
+  if (!legalAccepted) legalOverlay.classList.add("open");
+  legalCheckbox.addEventListener("change", () => { legalAccept.disabled = !legalCheckbox.checked; });
+  legalAccept.addEventListener("click", () => {
+    if (!legalCheckbox.checked) return;
+    try {
+      localStorage.setItem("yami.legal.acceptedVersion", LEGAL_VERSION);
+      if (localStorage.getItem("yami.legal.acceptedVersion") !== LEGAL_VERSION) return;
+    } catch (_) { return; }
+    legalAccepted = true;
+    legalOverlay.classList.remove("open");
+  });
   const tabList = document.getElementById("tab-list");
   const newTabButton = document.getElementById("new-tab");
   const address = document.getElementById("address");
