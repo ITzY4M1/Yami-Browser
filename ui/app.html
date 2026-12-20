@@ -459,6 +459,7 @@ body.webpage-active #stars{display:none}
     ? appData.session.filter(url=>typeof url==="string"&&(url.startsWith("http://")||url.startsWith("https://"))).slice(0,20)
     : [];
   let lastPersistedSession = JSON.stringify(Array.isArray(appData.session)?appData.session:[]);
+  let lastAppliedZoomKey = "";
   window.addEventListener("load",()=>{send("set-search-engine",null,settings.searchEngine);send("restore-session",null,JSON.stringify(savedSession));});
   const bookmarkButton=document.getElementById("bookmark-button");
   const moreButton=document.getElementById("more-button");
@@ -888,6 +889,15 @@ body.webpage-active #stars{display:none}
 
   window.yamiSetState = next => {
     state=next;
+    const activeForZoom=state.tabs.find(tab=>tab.id===state.activeId);
+    if(activeForZoom?.url){
+      try{
+        const host=new URL(activeForZoom.url).hostname.toLowerCase();
+        const zoom=Number(appData.site_zoom?.[host])||100;
+        const zoomKey=state.activeId+":"+host+":"+zoom;
+        if(zoomKey!==lastAppliedZoomKey){send("set-zoom",state.activeId,String(zoom));lastAppliedZoomKey=zoomKey;}
+      }catch(_){}
+    }
     if(state.searchEngine&&settings.searchEngine!==state.searchEngine){settings.searchEngine=state.searchEngine;saveSettings();}
     if(state.sessionRestored){
       const sessionKey=JSON.stringify(state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20));
