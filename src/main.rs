@@ -26,10 +26,14 @@ use std::{
 use url::Url;
 use filter_engine::{FilterEngine, FilterStatus};
 use webview2_com::{
-    take_pwstr, BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
-    StateChangedEventHandler, TrySuspendCompletedHandler,
+    take_pwstr, BytesReceivedChangedEventHandler, ClearBrowsingDataCompletedHandler,
+    DownloadStartingEventHandler, StateChangedEventHandler, TrySuspendCompletedHandler,
     Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_8, ICoreWebView2Controller2,
+        ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_8, ICoreWebView2_13,
+        ICoreWebView2Profile2, ICoreWebView2Controller2,
+        COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE,
+        COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY,
+        COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY,
         COREWEBVIEW2_COLOR, COREWEBVIEW2_DOWNLOAD_STATE,
         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
         COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
@@ -65,6 +69,7 @@ enum UserEvent {
     AdBlocked,
     DownloadUpdated(DownloadSnapshot),
     FilterListsDownloaded(Result<(String, String), String>),
+    BrowsingDataCleared(Result<(), String>),
 }
 
 struct Tab {
@@ -457,6 +462,11 @@ fn main() -> wry::Result<()> {
     let download_operations: Rc<RefCell<HashMap<u64, webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation>>> = Rc::new(RefCell::new(HashMap::new()));
     let download_counter = Arc::new(AtomicU64::new(1));
     let mut downloads: Vec<DownloadSnapshot> = Vec::new();
+    if let Err(error) = install_download_handler(
+        &chrome, proxy.clone(), download_operations.clone(), download_counter.clone(),
+    ) {
+        eprintln!("Chrome UI download handler setup failed: {error}");
+    }
     let mut dark_mode_override = false;
     sync_ui(
         &chrome, &tabs, active_id,
@@ -622,6 +632,30 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     }
+                    "clear-browsing-data" => {
+                        let clear_proxy = proxy.clone();
+                        let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |error| {
+                            let result = if error.is_ok() {
+                                Ok(())
+                            } else {
+                                Err(format!("WebView2 clear browsing data failed: {error:?}"))
+                            };
+                            let _ = clear_proxy.send_event(UserEvent::BrowsingDataCleared(result));
+                            Ok(())
+                        }));
+                        let kinds = COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE
+                            | COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY
+                            | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY;
+                        let started = chrome.webview()
+                            .cast::<ICoreWebView2_13>()
+                            .and_then(|core| unsafe { core.Profile() })
+                            .and_then(|profile| profile.cast::<ICoreWebView2Profile2>())
+                            .and_then(|profile| unsafe { profile.ClearBrowsingData(kinds, &handler) });
+                        if let Err(error) = started {
+                            eprintln!("Could not start clear browsing data: {error}");
+                            let _ = chrome.evaluate_script("window.yamiBrowsingDataCleared && window.yamiBrowsingDataCleared(false);");
+                        }
+                    }
                     "toggle-adblock" => {
                         let enabled = !adblock_enabled.load(Ordering::Relaxed);
                         adblock_enabled.store(enabled, Ordering::Relaxed);
@@ -724,6 +758,26 @@ fn main() -> wry::Result<()> {
                     downloads.insert(0, update);
                 }
                 downloads.truncate(100);
+                sync_ui(
+                    &chrome, &tabs, active_id,
+                    adblock_enabled.load(Ordering::Relaxed),
+                    blocked_count.load(Ordering::Relaxed),
+                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
+                );
+            }
+            Event::UserEvent(UserEvent::BrowsingDataCleared(result)) => {
+                let success = result.is_ok();
+                if success {
+                    app_data.history.clear();
+                    let _ = save_app_data(&app_data);
+                    downloads.retain(|item| item.status == "In progress");
+                } else if let Err(error) = result {
+                    eprintln!("{error}");
+                }
+                let script = format!(
+                    "window.yamiBrowsingDataCleared && window.yamiBrowsingDataCleared({success});"
+                );
+                let _ = chrome.evaluate_script(&script);
                 sync_ui(
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
