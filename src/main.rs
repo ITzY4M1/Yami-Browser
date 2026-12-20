@@ -27,10 +27,15 @@ use url::Url;
 use filter_engine::{FilterEngine, FilterStatus};
 use webview2_com::{
     take_pwstr, BytesReceivedChangedEventHandler, ClearBrowsingDataCompletedHandler,
-    DownloadStartingEventHandler, StateChangedEventHandler, TrySuspendCompletedHandler,
+    SetPermissionStateCompletedHandler, DownloadStartingEventHandler, StateChangedEventHandler,
+    TrySuspendCompletedHandler,
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_8, ICoreWebView2_13,
-        ICoreWebView2Profile2, ICoreWebView2Controller2,
+        ICoreWebView2Profile2, ICoreWebView2Profile4, ICoreWebView2Controller2,
+        COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY,
+        COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
         COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE,
         COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY,
         COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY,
@@ -40,7 +45,7 @@ use webview2_com::{
         COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
     },
 };
-use windows::{core::{BOOL, Interface, PWSTR}, Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE}}};
+use windows::{core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR}, Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE}}};
 use wry::{Rect, WebView, WebViewBuilder, WebViewExtWindows};
 
 const CHROME_HEIGHT: u32 = 104;
@@ -70,6 +75,7 @@ enum UserEvent {
     DownloadUpdated(DownloadSnapshot),
     FilterListsDownloaded(Result<(String, String), String>),
     BrowsingDataCleared(Result<(), String>),
+    SitePermissionUpdated { kind: String, result: Result<(), String> },
 }
 
 struct Tab {
@@ -646,6 +652,74 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     }
+                    "set-site-permission" => {
+                        if let Some(value) = message.value.as_deref() {
+                            if let Ok(request) = serde_json::from_str::<serde_json::Value>(value) {
+                                let kind_name = request.get("kind").and_then(|item| item.as_str()).unwrap_or_default().to_string();
+                                let state_name = request.get("state").and_then(|item| item.as_str()).unwrap_or_default().to_string();
+                                let kind = match kind_name.as_str() {
+                                    "camera" => Some(COREWEBVIEW2_PERMISSION_KIND_CAMERA),
+                                    "microphone" => Some(COREWEBVIEW2_PERMISSION_KIND_MICROPHONE),
+                                    "geolocation" => Some(COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION),
+                                    "notifications" => Some(COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS),
+                                    _ => None,
+                                };
+                                let permission_state = match state_name.as_str() {
+                                    "allow" => Some(COREWEBVIEW2_PERMISSION_STATE_ALLOW),
+                                    "deny" => Some(COREWEBVIEW2_PERMISSION_STATE_DENY),
+                                    "default" => Some(COREWEBVIEW2_PERMISSION_STATE_DEFAULT),
+                                    _ => None,
+                                };
+                                let origin = tabs.iter().find(|tab| tab.id == target_id)
+                                    .and_then(|tab| Url::parse(&tab.url).ok())
+                                    .map(|url| url.origin().ascii_serialization())
+                                    .filter(|origin| origin != "null");
+                                if let (Some(kind), Some(permission_state), Some(origin)) = (kind, permission_state, origin) {
+                                    let host = Url::parse(&origin).ok().and_then(|url| url.host_str().map(str::to_string));
+                                    if let Some(host) = host {
+                                        if state_name == "default" {
+                                            if let Some(permissions) = app_data.site_permissions.get_mut(&host) {
+                                                permissions.remove(&kind_name);
+                                                if permissions.is_empty() { app_data.site_permissions.remove(&host); }
+                                            }
+                                        } else {
+                                            app_data.site_permissions.entry(host).or_default().insert(kind_name.clone(), state_name);
+                                        }
+                                        let _ = save_app_data(&app_data);
+                                    }
+                                    let permission_proxy = proxy.clone();
+                                    let callback_kind = kind_name.clone();
+                                    let handler = SetPermissionStateCompletedHandler::create(Box::new(move |error| {
+                                        let result = if error.is_ok() {
+                                            Ok(())
+                                        } else {
+                                            Err(format!("WebView2 permission update failed: {error:?}"))
+                                        };
+                                        let _ = permission_proxy.send_event(UserEvent::SitePermissionUpdated {
+                                            kind: callback_kind,
+                                            result,
+                                        });
+                                        Ok(())
+                                    }));
+                                    let origin_wide = HSTRING::from(origin.as_str());
+                                    let origin_pointer = PCWSTR::from_raw(origin_wide.as_ptr());
+                                    let started = chrome.webview()
+                                        .cast::<ICoreWebView2_13>()
+                                        .and_then(|core| unsafe { core.Profile() })
+                                        .and_then(|profile| profile.cast::<ICoreWebView2Profile4>())
+                                        .and_then(|profile| unsafe {
+                                            profile.SetPermissionState(kind, origin_pointer, permission_state, &handler)
+                                        });
+                                    if let Err(error) = started {
+                                        eprintln!("Could not set site permission: {error}");
+                                        let kind_json = serde_json::to_string(&kind_name).unwrap_or_else(|_| "\"unknown\"".to_string());
+                                        let script = format!("window.yamiSitePermissionUpdated && window.yamiSitePermissionUpdated({kind_json}, false);");
+                                        let _ = chrome.evaluate_script(&script);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     "clear-browsing-data" => {
                         let clear_proxy = proxy.clone();
                         let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |error| {
@@ -797,6 +871,13 @@ fn main() -> wry::Result<()> {
                     blocked_count.load(Ordering::Relaxed),
                     session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
                 );
+            }
+            Event::UserEvent(UserEvent::SitePermissionUpdated { kind, result }) => {
+                let success = result.is_ok();
+                if let Err(error) = result { eprintln!("{error}"); }
+                let kind_json = serde_json::to_string(&kind).unwrap_or_else(|_| "\"unknown\"".to_string());
+                let script = format!("window.yamiSitePermissionUpdated && window.yamiSitePermissionUpdated({kind_json}, {success});");
+                let _ = chrome.evaluate_script(&script);
             }
             Event::UserEvent(UserEvent::BrowsingDataCleared(result)) => {
                 let success = result.is_ok();
