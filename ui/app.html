@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yami Browser</title>
 <style>
-:root{color-scheme:dark;--bg:#000000;--panel:#101010;--panel2:#181818;--line:#303030;--text:#f5f5f5;--muted:#a0a0a0;--purple:#ffffff;--purple2:#bdbdbd}
+:root{color-scheme:dark;--bg:#000000;--panel:#101010;--panel2:#181818;--line:#303030;--text:#f5f5f5;--muted:#a0a0a0;--purple:#a78bfa;--purple2:#c4b5fd}
+:root[data-accent="blue"]{--purple:#60a5fa;--purple2:#93c5fd}
+:root[data-accent="pink"]{--purple:#f472b6;--purple2:#f9a8d4}
+:root[data-accent="green"]{--purple:#4ade80;--purple2:#86efac}
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none}
 input,textarea,[contenteditable="true"],[contenteditable=""]{-webkit-user-select:text;user-select:text}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px "Segoe UI",Arial,sans-serif}
@@ -470,6 +473,58 @@ body.webpage-active #stars{display:none}
   };
   const persistBookmarks=()=>persistAppData();
   const persistHistory=()=>persistAppData();
+  const bookmarkImport=document.createElement("input");
+  bookmarkImport.type="file";
+  bookmarkImport.accept=".html,.htm,text/html";
+  bookmarkImport.style.display="none";
+  document.body.append(bookmarkImport);
+  function escapeHtml(value){
+    return String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+  }
+  function exportBookmarks(){
+    const entries=bookmarks.map(item=>'<DT><A HREF="'+escapeHtml(item.url)+'">'+escapeHtml(item.title||item.url)+'</A>').join("\n");
+    const html='<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Yami Bookmarks</TITLE>\n<H1>Yami Bookmarks</H1>\n<DL><p>\n'+entries+'\n</DL><p>';
+    const blob=new Blob([html],{type:"text/html;charset=utf-8"});
+    const objectUrl=URL.createObjectURL(blob);
+    const link=document.createElement("a");link.href=objectUrl;link.download="yami-bookmarks.html";
+    document.body.append(link);link.click();link.remove();
+    URL.revokeObjectURL(objectUrl);
+  }
+  bookmarkImport.addEventListener("change",()=>{
+    const file=bookmarkImport.files?.[0];if(!file)return;
+    const reader=new FileReader();
+    reader.onload=()=>{
+      try{
+        const parsed=new DOMParser().parseFromString(String(reader.result||""),"text/html");
+        const imported=[];
+        for(const anchor of parsed.querySelectorAll("a[href]")){
+          try{
+            const url=new URL(anchor.getAttribute("href"));
+            if((url.protocol==="http:"||url.protocol==="https:")&&!bookmarks.some(item=>item.url===url.href)&&!imported.some(item=>item.url===url.href)){
+              imported.push({title:(anchor.textContent||url.hostname).trim().slice(0,200),url:url.href});
+            }
+          }catch(_){}
+        }
+        bookmarks=[...imported,...bookmarks].slice(0,500);
+        persistBookmarks();updateBookmarkButton();
+        if(browserPopover.classList.contains("open"))renderPopover("settings");
+        showShortcutStatus("Imported "+imported.length+" bookmark(s).");
+      }catch(_){showShortcutStatus("Could not read this bookmark file.",true);}
+    };
+    reader.readAsText(file);bookmarkImport.value="";
+  });
+  window.yamiBrowsingDataCleared = success => {
+    const status=document.getElementById("shortcut-status");
+    if(success){
+      historyItems=[];
+      persistAppData();
+      if(status){status.textContent="Browsing data cleared.";status.style.color="#aaa";}
+      if(browserPopover.classList.contains("open"))renderPopover("settings");
+    }else if(status){
+      status.textContent="Could not clear browsing data. Update WebView2 and try again.";
+      status.style.color="#ff8585";
+    }
+  };
   window.yamiAppDataSaved = saved => {
     if (!saved) {
       const status=document.getElementById("shortcut-status");
@@ -736,7 +791,7 @@ body.webpage-active #stars{display:none}
 
   const canvas=document.getElementById("stars");
   const ctx=canvas.getContext("2d");
-  const reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduce=!settings.animationsEnabled||window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let stars=[];
   let bursts=[];
   let pointer={x:-1000,y:-1000,down:false,dragged:null,lastX:0,lastY:0};
