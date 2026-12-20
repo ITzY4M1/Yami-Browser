@@ -312,9 +312,10 @@ body.webpage-active #stars{display:none}
     return true;
   }
   function showShortcutStatus(message, error=false) {
-    const status=document.getElementById("shortcut-status");
-    status.textContent=message;
-    status.style.color=error?"#ff8585":"#aaa";
+    for(const id of ["shortcut-status","settings-status"]){
+      const status=document.getElementById(id);
+      if(status){status.textContent=message;status.style.color=error?"#ff8585":"#aaa";}
+    }
   }
   function resetShortcutForm() {
     editingIndex=null;
@@ -550,22 +551,17 @@ body.webpage-active #stars{display:none}
     reader.readAsText(file);bookmarkImport.value="";
   });
   window.yamiBrowsingDataCleared = success => {
-    const status=document.getElementById("shortcut-status");
     if(success){
       historyItems=[];
       persistAppData();
-      if(status){status.textContent="Browsing data cleared.";status.style.color="#aaa";}
       if(browserPopover.classList.contains("open"))renderPopover("settings");
-    }else if(status){
-      status.textContent="Could not clear browsing data. Update WebView2 and try again.";
-      status.style.color="#ff8585";
+      showShortcutStatus("Browsing data cleared.");
+    }else{
+      showShortcutStatus("Could not clear browsing data. Update WebView2 and try again.",true);
     }
   };
   window.yamiAppDataSaved = saved => {
-    if (!saved) {
-      const status=document.getElementById("shortcut-status");
-      if(status){status.textContent="Could not save browser data. Check disk permissions.";status.style.color="#ff8585";}
-    }
+    if (!saved) showShortcutStatus("Could not save browser data. Check disk permissions.",true);
   };
   document.documentElement.dataset.accent=settings.accentColor;
   function currentSiteHost(){
@@ -591,19 +587,17 @@ body.webpage-active #stars{display:none}
     showShortcutStatus("Updating "+kind+" permission for "+host+"…");
   }
   window.yamiSitePermissionUpdated=(kind,host,value,success)=>{
-    const status=document.getElementById("shortcut-status");
     if(success){
       appData.site_permissions ||= {};
       appData.site_permissions[host] ||= {};
       if(value==="default")delete appData.site_permissions[host][kind];
       else appData.site_permissions[host][kind]=value;
       if(!Object.keys(appData.site_permissions[host]).length)delete appData.site_permissions[host];
-      if(status){status.textContent=kind+" permission updated for "+host+".";status.style.color="#aaa";}
-    }else if(status){
-      status.textContent="Could not update "+kind+" permission. Check WebView2 support.";
-      status.style.color="#ff8585";
+      if(browserPopover.classList.contains("open")&&popoverMode==="settings")renderPopover("settings");
+      showShortcutStatus(kind+" permission updated for "+host+".");
+    }else{
+      showShortcutStatus("Could not update "+kind+" permission. Check WebView2 support.",true);
     }
-    if(browserPopover.classList.contains("open")&&popoverMode==="settings")renderPopover("settings");
   };
   function groupForUrl(url){
     return (appData.tab_groups||[]).find(group=>group.urls?.includes(url));
@@ -754,6 +748,7 @@ body.webpage-active #stars{display:none}
       const separator=document.createElement("div");separator.className="menu-separator";popoverContent.append(separator);
       const note=document.createElement("div");note.className="popover-note";note.textContent="Yami Browser · Early access";popoverContent.append(note);
     }else if(mode==="settings"){
+      const settingsStatus=document.createElement("div");settingsStatus.id="settings-status";settingsStatus.className="popover-note";popoverContent.append(settingsStatus);
       const row=document.createElement("label");row.className="settings-row";
       const label=document.createElement("span");label.textContent="Default search engine";
       const select=document.createElement("select");
@@ -784,7 +779,7 @@ body.webpage-active #stars{display:none}
       const motionRow=document.createElement("label");motionRow.className="settings-row";
       const motionLabel=document.createElement("span");motionLabel.textContent="Animated background";
       const motionToggle=document.createElement("input");motionToggle.type="checkbox";motionToggle.checked=settings.animationsEnabled;
-      motionToggle.addEventListener("change",()=>{settings.animationsEnabled=motionToggle.checked;saveSettings();});
+      motionToggle.addEventListener("change",()=>{settings.animationsEnabled=motionToggle.checked;reduce=!settings.animationsEnabled||window.matchMedia("(prefers-reduced-motion: reduce)").matches;saveSettings();});
       motionRow.append(motionLabel,motionToggle);popoverContent.append(motionRow);
       const permissionHeading=document.createElement("div");permissionHeading.className="popover-note";permissionHeading.textContent=currentSiteHost()?"Site permissions · "+currentSiteHost():"Site permissions · Open a website first";popoverContent.append(permissionHeading);
       for(const [kind,labelText] of [["camera","Camera"],["microphone","Microphone"],["geolocation","Location"],["notifications","Notifications"]]){
@@ -969,7 +964,7 @@ body.webpage-active #stars{display:none}
 
   const canvas=document.getElementById("stars");
   const ctx=canvas.getContext("2d");
-  const reduce=!settings.animationsEnabled||window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let reduce=!settings.animationsEnabled||window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let stars=[];
   let bursts=[];
   let pointer={x:-1000,y:-1000,down:false,dragged:null,lastX:0,lastY:0};
