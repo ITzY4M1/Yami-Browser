@@ -79,6 +79,11 @@ body{position:relative}
 #bookmark-button.saved{color:#fff}
 .browser-popover{position:absolute;right:0;top:42px;z-index:30;width:300px;max-height:420px;overflow:auto;padding:12px;border:1px solid #3b3b3b;border-radius:13px;background:#141414;box-shadow:0 18px 50px #000b;display:none}
 .browser-popover.open{display:block}
+/* Keep the browser chrome clean when a website is underneath it. */
+body.webpage-active #stars{display:none}
+.adblock-menu-item{display:flex;align-items:center;gap:10px}
+.adblock-status-dot{width:9px;height:9px;flex:none;border:1px solid #777;border-radius:50%;background:#080808}
+.adblock-status-dot.on{background:#fff;border-color:#fff;box-shadow:0 0 7px #ffffff80}
 .popover-heading{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 10px;color:#fff;font-weight:650}
 .popover-close{border:0;background:transparent;color:#aaa;font-size:18px;cursor:pointer}
 .popover-empty{padding:16px 8px;color:#888;text-align:center;font-size:12px}
@@ -421,7 +426,7 @@ body{position:relative}
         ["＋","New tab",()=>{openNewTab();closePopover();}],
         ["⌂","Home",()=>{send("home",state.activeId);closePopover();}],
         ["↻","Reload page",()=>{send("reload",state.activeId);closePopover();}],
-        ["◉",`Ad blocker: ${state.adBlockEnabled?"On":"Off"} · ${state.blockedCount} blocked`,()=>send("toggle-adblock",state.activeId)],
+        ["adblock","Ad blocker · "+state.blockedCount+" blocked",()=>send("toggle-adblock",state.activeId)],
         ["⌕","Search tabs",()=>renderPopover("tabs")],
         ["Aa","Reader mode",()=>{send("reader-mode",state.activeId);closePopover();}],
         ["▣","Picture in picture",()=>{send("picture-in-picture",state.activeId);closePopover();}],
@@ -430,7 +435,16 @@ body{position:relative}
         ["⚙","Settings",()=>renderPopover("settings")],
         ["◈","Privacy dashboard",()=>renderPopover("privacy")]
       ];
-      for(const [iconText,text,action] of actions){const button=document.createElement("button");button.className="menu-item";button.type="button";button.textContent=iconText+"  "+text;button.addEventListener("click",action);popoverContent.append(button);}
+      for(const [iconText,text,action] of actions){
+        const button=document.createElement("button");button.className="menu-item";button.type="button";
+        if(iconText==="adblock"){
+          button.classList.add("adblock-menu-item");
+          const dot=document.createElement("span");dot.className="adblock-status-dot"+(state.adBlockEnabled?" on":"");dot.setAttribute("aria-label",state.adBlockEnabled?"On":"Off");
+          const label=document.createElement("span");label.textContent=text+(state.adBlockEnabled?" · On":" · Off");
+          button.append(dot,label);
+        }else button.textContent=iconText+"  "+text;
+        button.addEventListener("click",action);popoverContent.append(button);
+      }
       const separator=document.createElement("div");separator.className="menu-separator";popoverContent.append(separator);
       const note=document.createElement("div");note.className="popover-note";note.textContent="Yami Browser · Early access";popoverContent.append(note);
     }else if(mode==="settings"){
@@ -532,6 +546,7 @@ body{position:relative}
     if(browserPopover.classList.contains("open")&&["menu","privacy","downloads"].includes(popoverMode))renderPopover(popoverMode);
     const active=state.tabs.find(tab=>tab.id===state.activeId);
     const isHome=!active||!active.url;
+    document.body.classList.toggle("webpage-active",!isHome);
     home.style.display=isHome?"flex":"none";
     if(isHome) {
       address.value="";
