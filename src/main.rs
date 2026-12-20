@@ -760,12 +760,15 @@ fn main() -> wry::Result<()> {
                             let zoom = zoom.clamp(50, 200);
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == target_id) {
                                 if let Some(host) = Url::parse(&tab.url).ok().and_then(|parsed| parsed.host_str().map(str::to_string)) {
+                                    let previous = app_data.site_zoom.get(&host).copied().unwrap_or(100);
                                     if zoom == 100 {
                                         app_data.site_zoom.remove(&host);
                                     } else {
                                         app_data.site_zoom.insert(host, zoom);
                                     }
-                                    let _ = save_app_data(&app_data);
+                                    if previous != zoom {
+                                        let _ = save_app_data(&app_data);
+                                    }
                                     if let Some(webview) = &tab.webview {
                                         let _ = unsafe { webview.controller().SetZoomFactor(f64::from(zoom) / 100.0) };
                                     }
