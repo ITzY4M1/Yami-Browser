@@ -676,9 +676,7 @@ fn main() -> wry::Result<()> {
                                     .map(|url| url.origin().ascii_serialization())
                                     .filter(|origin| origin != "null");
                                 if let (Some(kind), Some(permission_state), Some(origin)) = (kind, permission_state, origin) {
-                                    let host = Url::parse(&origin).ok().and_then(|url| url.host_str().map(str::to_string));
-                                    if let Some(host) = host {
-                                    }
+                                    if let Some(host) = Url::parse(&origin).ok().and_then(|url| url.host_str().map(str::to_string)) {
                                     let permission_proxy = proxy.clone();
                                     let callback_kind = kind_name.clone();
                                     let callback_host = host.clone();
@@ -713,6 +711,7 @@ fn main() -> wry::Result<()> {
                                         let state_json = serde_json::to_string(&state_name).unwrap_or_else(|_| "\"default\"".to_string());
                                         let script = format!("window.yamiSitePermissionUpdated && window.yamiSitePermissionUpdated({kind_json}, {host_json}, {state_json}, false);");
                                         let _ = chrome.evaluate_script(&script);
+                                    }
                                     }
                                 }
                             }
