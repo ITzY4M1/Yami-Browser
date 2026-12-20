@@ -45,7 +45,7 @@ use webview2_com::{
         COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
     },
 };
-use windows::{core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR}, Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE}}};
+use windows::{core::{BOOL, HSTRING, Interface, PWSTR}, Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE}}};
 use wry::{Rect, WebView, WebViewBuilder, WebViewExtWindows};
 
 const CHROME_HEIGHT: u32 = 104;
@@ -696,13 +696,13 @@ fn main() -> wry::Result<()> {
                                         Ok(())
                                     }));
                                     let origin_wide = HSTRING::from(origin.as_str());
-                                    let origin_pointer = PCWSTR::from_raw(origin_wide.as_ptr());
+                                    
                                     let started = chrome.webview()
                                         .cast::<ICoreWebView2_13>()
                                         .and_then(|core| unsafe { core.Profile() })
                                         .and_then(|profile| profile.cast::<ICoreWebView2Profile4>())
                                         .and_then(|profile| unsafe {
-                                            profile.SetPermissionState(kind, origin_pointer, permission_state, &handler)
+                                            profile.SetPermissionState(kind, &origin_wide, permission_state, &handler)
                                         });
                                     if let Err(error) = started {
                                         eprintln!("Could not set site permission: {error}");
