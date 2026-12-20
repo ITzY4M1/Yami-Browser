@@ -553,6 +553,7 @@ body.webpage-active #stars{display:none}
   window.yamiBrowsingDataCleared = success => {
     if(success){
       historyItems=[];
+      appData.site_permissions={};
       persistAppData();
       if(browserPopover.classList.contains("open"))renderPopover("settings");
       showShortcutStatus("Browsing data cleared.");
