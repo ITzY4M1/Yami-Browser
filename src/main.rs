@@ -641,7 +641,7 @@ fn main() -> wry::Result<()> {
                         let _ = chrome.evaluate_script(&script);
                     }
                     "save-app-data" => {
-                        if let Some(value) = message.value.as_deref() {
+                        if let Some(value) = message.value.as_deref().filter(|value| value.len() <= 2 * 1024 * 1024) {
                             if let Ok(mut incoming) = serde_json::from_str::<AppData>(value) {
                                 incoming.normalize();
                                 if save_app_data(&incoming).is_ok() {
