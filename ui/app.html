@@ -436,6 +436,7 @@ body.webpage-active #stars{display:none}
   let savedSession = settings.restoreSession && Array.isArray(appData.session)
     ? appData.session.filter(url=>typeof url==="string"&&(url.startsWith("http://")||url.startsWith("https://"))).slice(0,20)
     : [];
+  let lastPersistedSession = JSON.stringify(Array.isArray(appData.session)?appData.session:[]);
   window.addEventListener("load",()=>{send("set-search-engine",null,settings.searchEngine);send("restore-session",null,JSON.stringify(savedSession));});
   const bookmarkButton=document.getElementById("bookmark-button");
   const moreButton=document.getElementById("more-button");
@@ -457,6 +458,7 @@ body.webpage-active #stars{display:none}
     const session = state.sessionRestored
       ? state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20)
       : (Array.isArray(appData.session) ? appData.session : []);
+    lastPersistedSession = JSON.stringify(session);
     send("save-app-data",null,JSON.stringify({
       schema_version:1,
       bookmarks,
@@ -721,7 +723,10 @@ body.webpage-active #stars{display:none}
   window.yamiSetState = next => {
     state=next;
     if(state.searchEngine&&settings.searchEngine!==state.searchEngine){settings.searchEngine=state.searchEngine;saveSettings();}
-    if(state.sessionRestored)persistAppData();
+    if(state.sessionRestored){
+      const sessionKey=JSON.stringify(state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20));
+      if(sessionKey!==lastPersistedSession)persistAppData();
+    }
     renderTabs();
     if(browserPopover.classList.contains("open")&&["menu","privacy","downloads"].includes(popoverMode))renderPopover(popoverMode);
     const active=state.tabs.find(tab=>tab.id===state.activeId);
