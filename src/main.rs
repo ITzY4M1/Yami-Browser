@@ -546,6 +546,7 @@ fn main() -> wry::Result<()> {
                             tab.address_text = entered;
 
                             if let Some(webview) = &tab.webview {
+                                apply_site_zoom(webview, &url, &app_data);
                                 let _ = webview.load_url(&url);
                             } else if let Ok(webview) = build_page(&window, window.inner_size(), &url) {
                                 #[cfg(windows)]
