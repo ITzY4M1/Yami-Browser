@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adblock;
+mod app_data;
 mod filter_engine;
+
+use app_data::{load as load_app_data, save as save_app_data, AppData};
 
 use serde::{Deserialize, Serialize};
 use tao::{
@@ -417,8 +420,12 @@ fn main() -> wry::Result<()> {
     let initial_size = window.inner_size();
     let chrome_proxy = proxy.clone();
     let legal_already_accepted = load_legal_acceptance();
-    let legal_init_script = format!("window.__YAMI_LEGAL_ACCEPTED = {};",
-        if legal_already_accepted { "true" } else { "false" }
+    let mut app_data = load_app_data();
+    let app_data_json = serde_json::to_string(&app_data).unwrap_or_else(|_| "{}".to_string());
+    let legal_init_script = format!(
+        "window.__YAMI_LEGAL_ACCEPTED = {}; window.__YAMI_APP_DATA = {};",
+        if legal_already_accepted { "true" } else { "false" },
+        app_data_json
     );
     let chrome = WebViewBuilder::new()
         .with_bounds(bounds(initial_size, window.scale_factor(), true))
@@ -446,7 +453,7 @@ fn main() -> wry::Result<()> {
     let mut next_id = 2;
     let mut menu_open = false;
     let mut session_restored = false;
-    let mut search_engine = "google".to_string();
+    let mut search_engine = app_data.settings.search_engine.clone();
     let download_operations: Rc<RefCell<HashMap<u64, webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation>>> = Rc::new(RefCell::new(HashMap::new()));
     let download_counter = Arc::new(AtomicU64::new(1));
     let mut downloads: Vec<DownloadSnapshot> = Vec::new();
@@ -602,6 +609,19 @@ fn main() -> wry::Result<()> {
                         let script = format!("window.yamiLegalAcceptedByHost && window.yamiLegalAcceptedByHost({result});");
                         let _ = chrome.evaluate_script(&script);
                     }
+                    "save-app-data" => {
+                        if let Some(value) = message.value.as_deref() {
+                            if let Ok(mut incoming) = serde_json::from_str::<AppData>(value) {
+                                incoming.normalize();
+                                if save_app_data(&incoming).is_ok() {
+                                    app_data = incoming;
+                                    let _ = chrome.evaluate_script("window.yamiAppDataSaved && window.yamiAppDataSaved(true);");
+                                } else {
+                                    let _ = chrome.evaluate_script("window.yamiAppDataSaved && window.yamiAppDataSaved(false);");
+                                }
+                            }
+                        }
+                    }
                     "toggle-adblock" => {
                         let enabled = !adblock_enabled.load(Ordering::Relaxed);
                         adblock_enabled.store(enabled, Ordering::Relaxed);
@@ -611,6 +631,8 @@ fn main() -> wry::Result<()> {
                         if let Some(value) = message.value.as_deref() {
                             if ["google", "bing", "duckduckgo"].contains(&value) {
                                 search_engine = value.to_string();
+                                app_data.settings.search_engine = search_engine.clone();
+                                let _ = save_app_data(&app_data);
                             }
                         }
                     }
