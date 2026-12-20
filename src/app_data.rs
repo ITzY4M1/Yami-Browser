@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     io::Write,
+    collections::HashMap,
     path::PathBuf,
 };
 use url::Url;
@@ -19,6 +20,9 @@ pub struct AppData {
     pub history: Vec<SavedPage>,
     pub shortcuts: Vec<Shortcut>,
     pub session: Vec<String>,
+    pub site_zoom: HashMap<String, u16>,
+    pub tab_groups: Vec<TabGroup>,
+    pub notes: String,
     pub settings: BrowserSettings,
 }
 
@@ -34,6 +38,9 @@ impl Default for AppData {
                 Shortcut { name: "Gmail".to_string(), url: "https://mail.google.com".to_string() },
             ],
             session: Vec::new(),
+            site_zoom: HashMap::new(),
+            tab_groups: Vec::new(),
+            notes: String::new(),
             settings: BrowserSettings::default(),
         }
     }
@@ -62,6 +69,19 @@ pub struct Shortcut {
 impl Default for Shortcut {
     fn default() -> Self {
         Self { name: String::new(), url: String::new() }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabGroup {
+    pub name: String,
+    pub urls: Vec<String>,
+}
+
+impl Default for TabGroup {
+    fn default() -> Self {
+        Self { name: String::new(), urls: Vec::new() }
     }
 }
 
@@ -105,6 +125,18 @@ impl AppData {
         self.session.retain(|url| is_web_url(url));
         self.session.dedup();
         self.session.truncate(MAX_SESSION_TABS);
+
+        self.site_zoom.retain(|host, zoom| {
+            !host.trim().is_empty() && host.len() <= 253 && (50..=200).contains(zoom)
+        });
+        self.tab_groups.retain(|group| !group.name.trim().is_empty() && group.name.chars().count() <= 32);
+        for group in &mut self.tab_groups {
+            group.urls.retain(|url| is_web_url(url));
+            group.urls.dedup();
+            group.urls.truncate(MAX_SESSION_TABS);
+        }
+        self.tab_groups.truncate(20);
+        self.notes = self.notes.chars().take(5000).collect();
 
         if !["google", "bing", "duckduckgo"].contains(&self.settings.search_engine.as_str()) {
             self.settings.search_engine = "google".to_string();
