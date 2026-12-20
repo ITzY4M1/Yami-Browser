@@ -21,7 +21,7 @@ if (scripts.length === 0) {
   throw new Error("No inline browser scripts were found in ui/app.html");
 }
 
-if (/\\blocalStorage\\b/.test(html)) {
+if (/\blocalStorage\b/.test(html)) {
   throw new Error("Browser chrome must not depend on localStorage; use native app-data IPC.");
 }
 
