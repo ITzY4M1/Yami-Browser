@@ -11,6 +11,8 @@ const MAX_BOOKMARKS: usize = 500;
 const MAX_HISTORY: usize = 500;
 const MAX_SHORTCUTS: usize = 24;
 const MAX_SESSION_TABS: usize = 20;
+const MAX_URL_LENGTH: usize = 2048;
+const MAX_TITLE_LENGTH: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -111,20 +113,27 @@ impl AppData {
     pub fn normalize(&mut self) {
         self.schema_version = 1;
 
-        self.bookmarks.retain(|item| is_web_url(&item.url));
+        self.bookmarks.retain(|item| is_web_url(&item.url) && item.url.len() <= MAX_URL_LENGTH);
+        for item in &mut self.bookmarks {
+            item.title = item.title.chars().take(MAX_TITLE_LENGTH).collect();
+        }
         self.bookmarks.truncate(MAX_BOOKMARKS);
 
-        self.history.retain(|item| is_web_url(&item.url));
+        self.history.retain(|item| is_web_url(&item.url) && item.url.len() <= MAX_URL_LENGTH);
+        for item in &mut self.history {
+            item.title = item.title.chars().take(MAX_TITLE_LENGTH).collect();
+        }
         self.history.truncate(MAX_HISTORY);
 
         self.shortcuts.retain(|item| {
             !item.name.trim().is_empty()
                 && item.name.chars().count() <= 24
+                && item.url.len() <= MAX_URL_LENGTH
                 && is_web_url(&item.url)
         });
         self.shortcuts.truncate(MAX_SHORTCUTS);
 
-        self.session.retain(|url| is_web_url(url));
+        self.session.retain(|url| url.len() <= MAX_URL_LENGTH && is_web_url(url));
         self.session.dedup();
         self.session.truncate(MAX_SESSION_TABS);
 
@@ -142,7 +151,7 @@ impl AppData {
         });
         self.tab_groups.retain(|group| !group.name.trim().is_empty() && group.name.chars().count() <= 32);
         for group in &mut self.tab_groups {
-            group.urls.retain(|url| is_web_url(url));
+            group.urls.retain(|url| url.len() <= MAX_URL_LENGTH && is_web_url(url));
             group.urls.dedup();
             group.urls.truncate(MAX_SESSION_TABS);
         }
