@@ -789,7 +789,7 @@ body.webpage-active #stars{display:none}
         const permissionRow=document.createElement("label");permissionRow.className="settings-row";
         const permissionLabel=document.createElement("span");permissionLabel.textContent=labelText;
         const permissionSelect=document.createElement("select");
-        [["default","Ask"],["allow","Allow"],["deny","Block"]].forEach(([value,name])=>{const option=document.createElement("option");option.value=value;option.textContent=name;permissionSelect.append(option);});
+        [["default","Default"],["allow","Allow"],["deny","Block"]].forEach(([value,name])=>{const option=document.createElement("option");option.value=value;option.textContent=name;permissionSelect.append(option);});
         const host=currentSiteHost();
         permissionSelect.value=host?(appData.site_permissions?.[host]?.[kind]||"default"):"default";
         permissionSelect.disabled=!host;
