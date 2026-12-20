@@ -2,8 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     io::Write,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
 };
 use url::Url;
 
@@ -55,11 +56,12 @@ impl Default for AppData {
 pub struct SavedPage {
     pub title: String,
     pub url: String,
+    pub visited_at: u64,
 }
 
 impl Default for SavedPage {
     fn default() -> Self {
-        Self { title: String::new(), url: String::new() }
+        Self { title: String::new(), url: String::new(), visited_at: 0 }
     }
 }
 
@@ -96,6 +98,7 @@ pub struct BrowserSettings {
     pub restore_session: bool,
     pub accent_color: String,
     pub animations_enabled: bool,
+    pub history_retention_days: u16,
 }
 
 impl Default for BrowserSettings {
@@ -105,6 +108,7 @@ impl Default for BrowserSettings {
             restore_session: true,
             accent_color: "purple".to_string(),
             animations_enabled: true,
+            history_retention_days: 0,
         }
     }
 }
@@ -112,6 +116,9 @@ impl Default for BrowserSettings {
 impl AppData {
     pub fn normalize(&mut self) {
         self.schema_version = 1;
+        if ![0, 7, 30, 90].contains(&self.settings.history_retention_days) {
+            self.settings.history_retention_days = 0;
+        }
 
         self.bookmarks.retain(|item| is_web_url(&item.url) && item.url.len() <= MAX_URL_LENGTH);
         for item in &mut self.bookmarks {
@@ -123,6 +130,17 @@ impl AppData {
         for item in &mut self.history {
             item.title = item.title.chars().take(MAX_TITLE_LENGTH).collect();
         }
+        if self.settings.history_retention_days > 0 {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_secs())
+                .unwrap_or(0);
+            let cutoff = now.saturating_sub(u64::from(self.settings.history_retention_days) * 86_400);
+            // Keep legacy entries with no timestamp; their age cannot be determined safely.
+            self.history.retain(|item| item.visited_at == 0 || item.visited_at >= cutoff);
+        }
+        let mut seen_history_urls = HashSet::new();
+        self.history.retain(|item| seen_history_urls.insert(item.url.clone()));
         self.history.truncate(MAX_HISTORY);
 
         self.shortcuts.retain(|item| {
@@ -234,7 +252,8 @@ pub fn save(data: &AppData) -> Result<(), String> {
         return Err(format!("Could not replace browser data: {error}"));
     }
 
-    let _ = fs::remove_file(&backup);
+    // Keep exactly one previous snapshot for recovery. The next successful save
+    // replaces this backup, so it cannot grow without bound.
     Ok(())
 }
 
@@ -242,12 +261,40 @@ pub fn save(data: &AppData) -> Result<(), String> {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn history_is_deduplicated_capped_and_retention_is_applied() {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let mut data = AppData::default();
+        data.settings.history_retention_days = 7;
+        data.history = vec![
+            SavedPage { title: "Newest".into(), url: "https://example.com".into(), visited_at: now },
+            SavedPage { title: "Duplicate".into(), url: "https://example.com".into(), visited_at: now - 60 },
+            SavedPage { title: "Expired".into(), url: "https://old.example".into(), visited_at: now - 8 * 86_400 },
+            SavedPage { title: "Legacy".into(), url: "https://legacy.example".into(), visited_at: 0 },
+        ];
+
+        data.normalize();
+
+        assert_eq!(data.history.len(), 2);
+        assert_eq!(data.history[0].title, "Newest");
+        assert_eq!(data.history[1].url, "https://legacy.example");
+    }
+
+    #[test]
+    fn invalid_history_retention_resets_to_never() {
+        let mut data = AppData::default();
+        data.settings.history_retention_days = 365;
+        data.normalize();
+        assert_eq!(data.settings.history_retention_days, 0);
+    }
+
     #[test]
     fn normalization_rejects_non_web_urls_and_limits_collections() {
         let mut data = AppData::default();
         data.bookmarks = vec![
-            SavedPage { title: "Safe".into(), url: "https://example.com".into() },
-            SavedPage { title: "Invalid".into(), url: "file:///secret".into() },
+            SavedPage { title: "Safe".into(), url: "https://example.com".into(), visited_at: 0 },
+            SavedPage { title: "Invalid".into(), url: "file:///secret".into(), visited_at: 0 },
         ];
         data.session = vec![
             "https://example.com".into(),
