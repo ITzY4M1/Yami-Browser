@@ -215,7 +215,7 @@ body.webpage-active #stars{display:none}
       <p><strong>6. Updates.</strong> Features and these terms may change as the project develops. This first-launch acknowledgement is stored on this device.</p>
       <h2>Privacy Notice</h2>
       <p><strong>1. No Yami account.</strong> Yami Browser has no Yami account, sign-in, or cloud-sync service.</p>
-      <p><strong>2. Local data.</strong> Bookmarks, history, shortcuts, preferences, and session information are stored in the local WebView2 profile on your device. Websites may store their own cookies and site data.</p>
+      <p><strong>2. Local data.</strong> Bookmarks, browsing history, shortcuts, preferences, and session information are stored locally in Yami Browser's app-data folder on this device. Website cookies and site data are stored in the WebView2 profile.</p>
       <p><strong>3. Network requests.</strong> Websites you visit receive normal connection information. Search queries go to your selected search provider. The ad blocker may download community filter lists.</p>
       <p><strong>4. No Yami cloud backup.</strong> Yami Browser does not send your bookmarks or history to a Yami server. Your device or other software may separately back up local data.</p>
       <p><strong>5. Your choices.</strong> You can manage bookmarks and history in the browser and clear website data through the WebView2 profile or Windows tools. Clearing app data may remove locally stored information.</p>
@@ -452,7 +452,8 @@ body.webpage-active #stars{display:none}
     searchEngine: ["google","bing","duckduckgo"].includes(appData.settings?.search_engine) ? appData.settings.search_engine : "google",
     restoreSession: appData.settings?.restore_session !== false,
     accentColor: ["purple","blue","pink","green"].includes(appData.settings?.accent_color) ? appData.settings.accent_color : "purple",
-    animationsEnabled: appData.settings?.animations_enabled !== false
+    animationsEnabled: appData.settings?.animations_enabled !== false,
+    historyRetentionDays: [0,7,30,90].includes(Number(appData.settings?.history_retention_days)) ? Number(appData.settings.history_retention_days) : 0
   };
   const saveSettings=()=>persistAppData();
   let savedSession = settings.restoreSession && Array.isArray(appData.session)
@@ -480,6 +481,19 @@ body.webpage-active #stars{display:none}
     item && typeof item.url==="string" && typeof item.title==="string"
     && (item.url.startsWith("http://") || item.url.startsWith("https://"))
   ).slice(0,500) : [];
+  function normalizeHistory(items){
+    const cutoff=settings.historyRetentionDays>0
+      ? Math.floor(Date.now()/1000)-settings.historyRetentionDays*86400 : 0;
+    const seen=new Set();
+    return items.filter(item=>{
+      const visitedAt=Number(item.visited_at)||0;
+      if(cutoff&&visitedAt&&visitedAt<cutoff)return false;
+      if(seen.has(item.url))return false;
+      seen.add(item.url);
+      return true;
+    }).slice(0,500);
+  }
+  historyItems=normalizeHistory(historyItems);
   const activeTab=()=>state.tabs.find(tab=>tab.id===state.activeId);
   const currentUrl=()=>activeTab()?.url||"";
   const currentTitle=()=>activeTab()?.title||currentUrl();
@@ -505,7 +519,8 @@ body.webpage-active #stars{display:none}
         search_engine:settings.searchEngine,
         restore_session:settings.restoreSession,
         accent_color:settings.accentColor,
-        animations_enabled:settings.animationsEnabled
+        animations_enabled:settings.animationsEnabled,
+        history_retention_days:settings.historyRetentionDays
       }
     }));
   };
@@ -759,6 +774,21 @@ body.webpage-active #stars{display:none}
       select.value=settings.searchEngine;
       select.addEventListener("change",()=>{settings.searchEngine=select.value;saveSettings();send("set-search-engine",null,settings.searchEngine);});
       row.append(label,select);popoverContent.append(row);
+      const historyRetentionRow=document.createElement("label");historyRetentionRow.className="settings-row";
+      const historyRetentionLabel=document.createElement("span");historyRetentionLabel.textContent="Keep browsing history";
+      const historyRetentionSelect=document.createElement("select");
+      [[0,"Forever"],[7,"7 days"],[30,"30 days"],[90,"90 days"]].forEach(([days,name])=>{
+        const option=document.createElement("option");option.value=String(days);option.textContent=name;historyRetentionSelect.append(option);
+      });
+      historyRetentionSelect.value=String(settings.historyRetentionDays);
+      historyRetentionSelect.addEventListener("change",()=>{
+        settings.historyRetentionDays=Number(historyRetentionSelect.value);
+        historyItems=normalizeHistory(historyItems);
+        persistAppData();
+        if(smartSidebar.classList.contains("open")&&sidebarMode==="history")renderSidebar("history");
+        showShortcutStatus("History retention updated.");
+      });
+      historyRetentionRow.append(historyRetentionLabel,historyRetentionSelect);popoverContent.append(historyRetentionRow);
       const restoreRow=document.createElement("label");restoreRow.className="settings-row";
       const restoreLabel=document.createElement("span");restoreLabel.textContent="Restore tabs on startup";
       const restoreToggle=document.createElement("input");restoreToggle.type="checkbox";restoreToggle.checked=settings.restoreSession;
@@ -922,8 +952,10 @@ body.webpage-active #stars{display:none}
     if(active?.url){
       const previous=historyItems[0];
       if(!previous||previous.url!==active.url){
-        historyItems.unshift({title:active.title||active.url,url:active.url});
-        historyItems=historyItems.slice(0,200);
+        historyItems=normalizeHistory([
+          {title:active.title||active.url,url:active.url,visited_at:Math.floor(Date.now()/1000)},
+          ...historyItems.filter(item=>item.url!==active.url)
+        ]);
         persistHistory();
       }
     }
