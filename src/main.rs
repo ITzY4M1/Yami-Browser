@@ -328,7 +328,7 @@ fn raise_webview(webview: &WebView) {
 }
 
 fn set_active_visibility(tabs: &mut [Tab], active_id: u64, menu_open: bool, chrome: &WebView) {
-    for tab in tabs {
+    for tab in tabs.iter_mut() {
         if let Some(webview) = &tab.webview {
             let is_active = tab.id == active_id;
             let _ = webview.set_visible(is_active);
