@@ -30,7 +30,12 @@ for (const required of [
   "save-app-data",
   "window.yamiAppDataSaved",
   "exportBookmarks",
-  "clear-browsing-data"
+  "clear-browsing-data",
+  "smart-sidebar",
+  "tab_groups",
+  "set-zoom",
+  "set-site-permission",
+  "window.yamiSitePermissionUpdated"
 ]) {
   if (!html.includes(required)) {
     throw new Error("Missing browser data feature: " + required);
