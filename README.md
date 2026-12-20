@@ -7,9 +7,13 @@ Yami Browser is an open-source Windows browser built with Rust, Tao, and Wry. It
 ## Features
 
 - Dark, minimal browser UI with an interactive animated star background
-- Multi-tab browsing with session restore
+- Multi-tab browsing with crash recovery and an optional session-restore setting
 - Google, Bing, and DuckDuckGo search
-- Bookmarks and browsing history
+- Bookmarks and browsing history, with Netscape HTML import/export
+- Smart Sidebar for bookmarks, history, open tabs, tab groups, and quick notes
+- Tab groups, per-site zoom, and per-site camera, microphone, location, and notification permissions
+- Clear browsing data for website storage, browsing history, and download history
+- Appearance settings for accent color and animated background
 - Native WebView2 download manager with progress, pause, resume, cancel, and folder access
 - Ad blocking powered by EasyList and EasyPrivacy, with built-in fallback rules and per-site exceptions
 - Automatic filter-list refresh every seven days when a connection is available
@@ -42,6 +46,14 @@ GitHub Actions builds the Windows executable and installer for this repository.
 4. Open the completed workflow run and download the **YamiBrowser-Windows-x64** artifact.
 
 When a version tag such as `v0.1.0` is pushed, the workflow also attaches the installer to a GitHub Release.
+
+## Local data and privacy
+
+Browser-owned data such as bookmarks, history, shortcuts, tab groups, notes, settings, site zoom, site permissions, and the recovery session is stored locally in:
+
+`%LOCALAPPDATA%\YamiBrowser\browser-data.json`
+
+The Terms of Use acceptance is stored separately in the same application data folder. Yami Browser does not require a Yami account or send this browser-owned data to a Yami cloud service. Website cookies and other website storage remain managed by WebView2 and can be cleared from Settings.
 
 ## Requirements
 

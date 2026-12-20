@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adblock;
+mod app_data;
 mod filter_engine;
+
+use app_data::{load as load_app_data, save as save_app_data, AppData};
 
 use serde::{Deserialize, Serialize};
 use tao::{
@@ -23,17 +26,26 @@ use std::{
 use url::Url;
 use filter_engine::{FilterEngine, FilterStatus};
 use webview2_com::{
-    take_pwstr, BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
-    StateChangedEventHandler, TrySuspendCompletedHandler,
+    take_pwstr, BytesReceivedChangedEventHandler, ClearBrowsingDataCompletedHandler,
+    SetPermissionStateCompletedHandler, DownloadStartingEventHandler, StateChangedEventHandler,
+    TrySuspendCompletedHandler,
     Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_8, ICoreWebView2Controller2,
+        ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_8, ICoreWebView2_13,
+        ICoreWebView2Profile2, ICoreWebView2Profile4, ICoreWebView2Controller2,
+        COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY,
+        COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+        COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE,
+        COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY,
+        COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY,
         COREWEBVIEW2_COLOR, COREWEBVIEW2_DOWNLOAD_STATE,
         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
         COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
         COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
     },
 };
-use windows::{core::{BOOL, Interface, PWSTR}, Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE}}};
+use windows::{core::{BOOL, HSTRING, Interface, PWSTR}, Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE}}};
 use wry::{Rect, WebView, WebViewBuilder, WebViewExtWindows};
 
 const CHROME_HEIGHT: u32 = 104;
@@ -62,6 +74,8 @@ enum UserEvent {
     AdBlocked,
     DownloadUpdated(DownloadSnapshot),
     FilterListsDownloaded(Result<(String, String), String>),
+    BrowsingDataCleared(Result<(), String>),
+    SitePermissionUpdated { kind: String, host: String, state: String, result: Result<(), String> },
 }
 
 struct Tab {
@@ -348,6 +362,19 @@ fn install_download_handler(
     Ok(())
 }
 
+fn site_zoom_level(app_data: &AppData, url: &str) -> u16 {
+    Url::parse(url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(str::to_string))
+        .and_then(|host| app_data.site_zoom.get(&host).copied())
+        .unwrap_or(100)
+}
+
+fn apply_site_zoom(webview: &WebView, url: &str, app_data: &AppData) {
+    let factor = f64::from(site_zoom_level(app_data, url)) / 100.0;
+    let _ = unsafe { webview.controller().SetZoomFactor(factor) };
+}
+
 fn raise_webview(webview: &WebView) {
     unsafe {
         let _ = SetWindowPos(webview.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
@@ -417,8 +444,12 @@ fn main() -> wry::Result<()> {
     let initial_size = window.inner_size();
     let chrome_proxy = proxy.clone();
     let legal_already_accepted = load_legal_acceptance();
-    let legal_init_script = format!("window.__YAMI_LEGAL_ACCEPTED = {};",
-        if legal_already_accepted { "true" } else { "false" }
+    let mut app_data = load_app_data();
+    let app_data_json = serde_json::to_string(&app_data).unwrap_or_else(|_| "{}".to_string());
+    let legal_init_script = format!(
+        "window.__YAMI_LEGAL_ACCEPTED = {}; window.__YAMI_APP_DATA = {};",
+        if legal_already_accepted { "true" } else { "false" },
+        app_data_json
     );
     let chrome = WebViewBuilder::new()
         .with_bounds(bounds(initial_size, window.scale_factor(), true))
@@ -446,10 +477,15 @@ fn main() -> wry::Result<()> {
     let mut next_id = 2;
     let mut menu_open = false;
     let mut session_restored = false;
-    let mut search_engine = "google".to_string();
+    let mut search_engine = app_data.settings.search_engine.clone();
     let download_operations: Rc<RefCell<HashMap<u64, webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation>>> = Rc::new(RefCell::new(HashMap::new()));
     let download_counter = Arc::new(AtomicU64::new(1));
     let mut downloads: Vec<DownloadSnapshot> = Vec::new();
+    if let Err(error) = install_download_handler(
+        &chrome, proxy.clone(), download_operations.clone(), download_counter.clone(),
+    ) {
+        eprintln!("Chrome UI download handler setup failed: {error}");
+    }
     let mut dark_mode_override = false;
     sync_ui(
         &chrome, &tabs, active_id,
@@ -510,6 +546,7 @@ fn main() -> wry::Result<()> {
                             tab.address_text = entered;
 
                             if let Some(webview) = &tab.webview {
+                                apply_site_zoom(webview, &url, &app_data);
                                 let _ = webview.load_url(&url);
                             } else if let Ok(webview) = build_page(&window, window.inner_size(), &url) {
                                 #[cfg(windows)]
@@ -531,6 +568,7 @@ fn main() -> wry::Result<()> {
                                 if let Err(error) = install_download_handler(
                                     &webview, proxy.clone(), download_operations.clone(), download_counter.clone(),
                                 ) { eprintln!("Download manager setup failed: {error}"); }
+                                apply_site_zoom(&webview, &url, &app_data);
                                 let _ = webview.load_url(&url);
                                 tab.webview = Some(webview);
                             }
@@ -602,6 +640,107 @@ fn main() -> wry::Result<()> {
                         let script = format!("window.yamiLegalAcceptedByHost && window.yamiLegalAcceptedByHost({result});");
                         let _ = chrome.evaluate_script(&script);
                     }
+                    "save-app-data" => {
+                        if let Some(value) = message.value.as_deref().filter(|value| value.len() <= 2 * 1024 * 1024) {
+                            if let Ok(mut incoming) = serde_json::from_str::<AppData>(value) {
+                                incoming.normalize();
+                                if save_app_data(&incoming).is_ok() {
+                                    app_data = incoming;
+                                    let _ = chrome.evaluate_script("window.yamiAppDataSaved && window.yamiAppDataSaved(true);");
+                                } else {
+                                    let _ = chrome.evaluate_script("window.yamiAppDataSaved && window.yamiAppDataSaved(false);");
+                                }
+                            }
+                        }
+                    }
+                    "set-site-permission" => {
+                        if let Some(value) = message.value.as_deref() {
+                            if let Ok(request) = serde_json::from_str::<serde_json::Value>(value) {
+                                let kind_name = request.get("kind").and_then(|item| item.as_str()).unwrap_or_default().to_string();
+                                let state_name = request.get("state").and_then(|item| item.as_str()).unwrap_or_default().to_string();
+                                let kind = match kind_name.as_str() {
+                                    "camera" => Some(COREWEBVIEW2_PERMISSION_KIND_CAMERA),
+                                    "microphone" => Some(COREWEBVIEW2_PERMISSION_KIND_MICROPHONE),
+                                    "geolocation" => Some(COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION),
+                                    "notifications" => Some(COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS),
+                                    _ => None,
+                                };
+                                let permission_state = match state_name.as_str() {
+                                    "allow" => Some(COREWEBVIEW2_PERMISSION_STATE_ALLOW),
+                                    "deny" => Some(COREWEBVIEW2_PERMISSION_STATE_DENY),
+                                    "default" => Some(COREWEBVIEW2_PERMISSION_STATE_DEFAULT),
+                                    _ => None,
+                                };
+                                let origin = tabs.iter().find(|tab| tab.id == target_id)
+                                    .and_then(|tab| Url::parse(&tab.url).ok())
+                                    .map(|url| url.origin().ascii_serialization())
+                                    .filter(|origin| origin != "null");
+                                if let (Some(kind), Some(permission_state), Some(origin)) = (kind, permission_state, origin) {
+                                    if let Some(host) = Url::parse(&origin).ok().and_then(|url| url.host_str().map(str::to_string)) {
+                                    let permission_proxy = proxy.clone();
+                                    let callback_kind = kind_name.clone();
+                                    let callback_host = host.clone();
+                                    let callback_state = state_name.clone();
+                                    let handler = SetPermissionStateCompletedHandler::create(Box::new(move |error| {
+                                        let result = if error.is_ok() {
+                                            Ok(())
+                                        } else {
+                                            Err(format!("WebView2 permission update failed: {error:?}"))
+                                        };
+                                        let _ = permission_proxy.send_event(UserEvent::SitePermissionUpdated {
+                                            kind: callback_kind,
+                                            host: callback_host,
+                                            state: callback_state,
+                                            result,
+                                        });
+                                        Ok(())
+                                    }));
+                                    let origin_wide = HSTRING::from(origin.as_str());
+                                    
+                                    let started = chrome.webview()
+                                        .cast::<ICoreWebView2_13>()
+                                        .and_then(|core| unsafe { core.Profile() })
+                                        .and_then(|profile| profile.cast::<ICoreWebView2Profile4>())
+                                        .and_then(|profile| unsafe {
+                                            profile.SetPermissionState(kind, &origin_wide, permission_state, &handler)
+                                        });
+                                    if let Err(error) = started {
+                                        eprintln!("Could not set site permission: {error}");
+                                        let kind_json = serde_json::to_string(&kind_name).unwrap_or_else(|_| "\"unknown\"".to_string());
+                                        let host_json = serde_json::to_string(&host).unwrap_or_else(|_| "\"unknown\"".to_string());
+                                        let state_json = serde_json::to_string(&state_name).unwrap_or_else(|_| "\"default\"".to_string());
+                                        let script = format!("window.yamiSitePermissionUpdated && window.yamiSitePermissionUpdated({kind_json}, {host_json}, {state_json}, false);");
+                                        let _ = chrome.evaluate_script(&script);
+                                    }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "clear-browsing-data" => {
+                        let clear_proxy = proxy.clone();
+                        let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |error| {
+                            let result = if error.is_ok() {
+                                Ok(())
+                            } else {
+                                Err(format!("WebView2 clear browsing data failed: {error:?}"))
+                            };
+                            let _ = clear_proxy.send_event(UserEvent::BrowsingDataCleared(result));
+                            Ok(())
+                        }));
+                        let kinds = COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE
+                            | COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY
+                            | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY;
+                        let started = chrome.webview()
+                            .cast::<ICoreWebView2_13>()
+                            .and_then(|core| unsafe { core.Profile() })
+                            .and_then(|profile| profile.cast::<ICoreWebView2Profile2>())
+                            .and_then(|profile| unsafe { profile.ClearBrowsingData(kinds, &handler) });
+                        if let Err(error) = started {
+                            eprintln!("Could not start clear browsing data: {error}");
+                            let _ = chrome.evaluate_script("window.yamiBrowsingDataCleared && window.yamiBrowsingDataCleared(false);");
+                        }
+                    }
                     "toggle-adblock" => {
                         let enabled = !adblock_enabled.load(Ordering::Relaxed);
                         adblock_enabled.store(enabled, Ordering::Relaxed);
@@ -611,6 +750,29 @@ fn main() -> wry::Result<()> {
                         if let Some(value) = message.value.as_deref() {
                             if ["google", "bing", "duckduckgo"].contains(&value) {
                                 search_engine = value.to_string();
+                                app_data.settings.search_engine = search_engine.clone();
+                                let _ = save_app_data(&app_data);
+                            }
+                        }
+                    }
+                    "set-zoom" => {
+                        if let Some(zoom) = message.value.as_deref().and_then(|value| value.parse::<u16>().ok()) {
+                            let zoom = zoom.clamp(50, 200);
+                            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == target_id) {
+                                if let Some(host) = Url::parse(&tab.url).ok().and_then(|parsed| parsed.host_str().map(str::to_string)) {
+                                    let previous = app_data.site_zoom.get(&host).copied().unwrap_or(100);
+                                    if zoom == 100 {
+                                        app_data.site_zoom.remove(&host);
+                                    } else {
+                                        app_data.site_zoom.insert(host, zoom);
+                                    }
+                                    if previous != zoom {
+                                        let _ = save_app_data(&app_data);
+                                    }
+                                    if let Some(webview) = &tab.webview {
+                                        let _ = unsafe { webview.controller().SetZoomFactor(f64::from(zoom) / 100.0) };
+                                    }
+                                }
                             }
                         }
                     }
@@ -663,6 +825,7 @@ fn main() -> wry::Result<()> {
                                         if let Err(error) = install_download_handler(
                                             &webview, proxy.clone(), download_operations.clone(), download_counter.clone(),
                                         ) { eprintln!("Download manager setup failed: {error}"); }
+                                        apply_site_zoom(&webview, &url, &app_data);
                                         let _ = webview.load_url(&url);
                                         tab.webview = Some(webview);
                                     }
@@ -702,6 +865,49 @@ fn main() -> wry::Result<()> {
                     downloads.insert(0, update);
                 }
                 downloads.truncate(100);
+                sync_ui(
+                    &chrome, &tabs, active_id,
+                    adblock_enabled.load(Ordering::Relaxed),
+                    blocked_count.load(Ordering::Relaxed),
+                    session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
+                );
+            }
+            Event::UserEvent(UserEvent::SitePermissionUpdated { kind, host, state, result }) => {
+                let success = result.is_ok();
+                if success {
+                    if state == "default" {
+                        let remove_host = if let Some(permissions) = app_data.site_permissions.get_mut(&host) {
+                            permissions.remove(&kind);
+                            permissions.is_empty()
+                        } else { false };
+                        if remove_host { app_data.site_permissions.remove(&host); }
+                    } else {
+                        app_data.site_permissions.entry(host.clone()).or_default().insert(kind.clone(), state.clone());
+                    }
+                    let _ = save_app_data(&app_data);
+                } else if let Err(error) = result {
+                    eprintln!("{error}");
+                }
+                let kind_json = serde_json::to_string(&kind).unwrap_or_else(|_| "\"unknown\"".to_string());
+                let host_json = serde_json::to_string(&host).unwrap_or_else(|_| "\"unknown\"".to_string());
+                let state_json = serde_json::to_string(&state).unwrap_or_else(|_| "\"default\"".to_string());
+                let script = format!("window.yamiSitePermissionUpdated && window.yamiSitePermissionUpdated({kind_json}, {host_json}, {state_json}, {success});");
+                let _ = chrome.evaluate_script(&script);
+            }
+            Event::UserEvent(UserEvent::BrowsingDataCleared(result)) => {
+                let success = result.is_ok();
+                if success {
+                    app_data.history.clear();
+                    app_data.site_permissions.clear();
+                    let _ = save_app_data(&app_data);
+                    downloads.retain(|item| item.status == "In progress" || item.status == "Paused");
+                } else if let Err(error) = result {
+                    eprintln!("{error}");
+                }
+                let script = format!(
+                    "window.yamiBrowsingDataCleared && window.yamiBrowsingDataCleared({success});"
+                );
+                let _ = chrome.evaluate_script(&script);
                 sync_ui(
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),

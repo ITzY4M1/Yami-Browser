@@ -21,6 +21,30 @@ if (scripts.length === 0) {
   throw new Error("No inline browser scripts were found in ui/app.html");
 }
 
+if (/\blocalStorage\b/.test(html)) {
+  throw new Error("Browser chrome must not depend on localStorage; use native app-data IPC.");
+}
+
+for (const required of [
+  "window.__YAMI_APP_DATA",
+  "save-app-data",
+  "window.yamiAppDataSaved",
+  "exportBookmarks",
+  "clear-browsing-data",
+  "smart-sidebar",
+  "tab_groups",
+  "set-zoom",
+  "set-site-permission",
+  "window.yamiSitePermissionUpdated",
+  "history_retention_days",
+  "normalizeHistory",
+  "Keep browsing history"
+]) {
+  if (!html.includes(required)) {
+    throw new Error("Missing browser data feature: " + required);
+  }
+}
+
 for (let index = 0; index < scripts.length; index += 1) {
   new vm.Script(scripts[index], { filename: "ui/app.html#script-" + (index + 1) });
 }

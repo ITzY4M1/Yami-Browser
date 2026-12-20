@@ -33,6 +33,9 @@ jobs:
         shell: pwsh
         run: ./scripts/generate-installer-art.ps1
 
+      - name: Run Rust unit tests
+        run: cargo test --target x86_64-pc-windows-msvc
+
       - name: Build Yami Browser
         run: cargo build --release --target x86_64-pc-windows-msvc
 

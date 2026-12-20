@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yami Browser</title>
 <style>
-:root{color-scheme:dark;--bg:#000000;--panel:#101010;--panel2:#181818;--line:#303030;--text:#f5f5f5;--muted:#a0a0a0;--purple:#ffffff;--purple2:#bdbdbd}
+:root{color-scheme:dark;--bg:#000000;--panel:#101010;--panel2:#181818;--line:#303030;--text:#f5f5f5;--muted:#a0a0a0;--purple:#a78bfa;--purple2:#c4b5fd}
+:root[data-accent="blue"]{--purple:#60a5fa;--purple2:#93c5fd}
+:root[data-accent="pink"]{--purple:#f472b6;--purple2:#f9a8d4}
+:root[data-accent="green"]{--purple:#4ade80;--purple2:#86efac}
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none}
 input,textarea,[contenteditable="true"],[contenteditable=""]{-webkit-user-select:text;user-select:text}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px "Segoe UI",Arial,sans-serif}
@@ -80,6 +83,21 @@ body{position:relative}
 #bookmark-button.saved{color:#fff}
 .browser-popover{position:absolute;right:0;top:42px;z-index:30;width:300px;max-height:420px;overflow:auto;padding:12px;border:1px solid #3b3b3b;border-radius:13px;background:#141414;box-shadow:0 18px 50px #000b;display:none}
 .browser-popover.open{display:block}
+.smart-sidebar{position:fixed;z-index:35;top:104px;left:0;bottom:0;width:300px;max-width:85vw;display:none;flex-direction:column;gap:10px;padding:14px;background:#101014;border-right:1px solid #383342;box-shadow:16px 0 45px #0008;color:#eee}
+.smart-sidebar.open{display:flex}
+.sidebar-heading{display:flex;align-items:center;justify-content:space-between;font-weight:700}
+.sidebar-heading button{border:0;background:transparent;color:#aaa;font-size:20px;cursor:pointer}
+.sidebar-nav{display:flex;gap:5px;flex-wrap:wrap}
+.sidebar-nav button{border:1px solid #34303f;border-radius:8px;padding:6px 9px;background:#191720;color:#bbb;cursor:pointer}
+.sidebar-nav button.active{border-color:var(--purple);color:var(--purple2)}
+#sidebar-content{min-height:0;flex:1;overflow:auto}
+.sidebar-entry{width:100%;display:flex;flex-direction:column;gap:3px;text-align:left;padding:10px;margin:4px 0;border:1px solid #302c39;border-radius:9px;background:#17151d;color:#eee;cursor:pointer}
+.sidebar-entry small{color:#999;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-notes{width:100%;min-height:180px;resize:vertical;border:1px solid #3b3548;border-radius:9px;background:#17151d;color:#eee;padding:10px;font:12px/1.5 'Segoe UI',sans-serif}
+.tab-group-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--purple);box-shadow:0 0 7px var(--purple2)}
+.zoom-controls{display:flex;align-items:center;gap:8px}
+.zoom-controls button{width:28px;height:28px;border:1px solid #383342;border-radius:7px;background:#1a1820;color:#eee;cursor:pointer}
+.zoom-controls span{min-width:42px;text-align:center;color:#ddd;font-variant-numeric:tabular-nums}
 /* Keep the browser chrome clean when a website is underneath it. */
 body.webpage-active #stars{display:none}
 .adblock-menu-item{display:flex;align-items:center;gap:10px}
@@ -152,6 +170,7 @@ body.webpage-active #stars{display:none}
       <input id="address" autocomplete="off" spellcheck="false" placeholder="Search Google or enter a URL">
     </div>
     <div class="toolbar-right">
+      <button class="window-action" id="sidebar-button" title="Open sidebar" aria-label="Open sidebar">☷</button>
       <button class="window-action" id="bookmark-button" title="Bookmark this page" aria-label="Bookmark this page">☆</button>
       <button class="window-action" id="more-button" title="More options" aria-label="More options">⋮</button>
       <div class="browser-popover" id="browser-popover" role="dialog" aria-label="Browser menu">
@@ -160,6 +179,11 @@ body.webpage-active #stars{display:none}
     </div>
   </div>
 </div>
+<aside class="smart-sidebar" id="smart-sidebar" aria-label="Smart sidebar">
+  <div class="sidebar-heading"><span id="sidebar-title">Workspace</span><button id="sidebar-close" type="button" aria-label="Close sidebar">×</button></div>
+  <nav class="sidebar-nav" id="sidebar-nav"></nav>
+  <div id="sidebar-content"></div>
+</aside>
 <section class="home" id="home">
   <div class="home-inner">
     <svg class="moon-mark" viewBox="0 0 128 128" fill="none" aria-label="Yami crescent moon">
@@ -191,7 +215,7 @@ body.webpage-active #stars{display:none}
       <p><strong>6. Updates.</strong> Features and these terms may change as the project develops. This first-launch acknowledgement is stored on this device.</p>
       <h2>Privacy Notice</h2>
       <p><strong>1. No Yami account.</strong> Yami Browser has no Yami account, sign-in, or cloud-sync service.</p>
-      <p><strong>2. Local data.</strong> Bookmarks, history, shortcuts, preferences, and session information are stored in the local WebView2 profile on your device. Websites may store their own cookies and site data.</p>
+      <p><strong>2. Local data.</strong> Bookmarks, browsing history, shortcuts, preferences, and session information are stored locally in Yami Browser's app-data folder on this device. Website cookies and site data are stored in the WebView2 profile.</p>
       <p><strong>3. Network requests.</strong> Websites you visit receive normal connection information. Search queries go to your selected search provider. The ad blocker may download community filter lists.</p>
       <p><strong>4. No Yami cloud backup.</strong> Yami Browser does not send your bookmarks or history to a Yami server. Your device or other software may separately back up local data.</p>
       <p><strong>5. Your choices.</strong> You can manage bookmarks and history in the browser and clear website data through the WebView2 profile or Windows tools. Clearing app data may remove locally stored information.</p>
@@ -275,29 +299,23 @@ body.webpage-active #stars{display:none}
     {name:"GitHub",url:"https://github.com"},
     {name:"Gmail",url:"https://mail.google.com"}
   ];
-  let shortcuts;
-  try {
-    const saved = JSON.parse(localStorage.getItem("yami.shortcuts") || "null");
-    shortcuts = Array.isArray(saved) ? saved.filter(item =>
-      item && typeof item.name === "string" && typeof item.url === "string"
-      && (item.url.startsWith("http://") || item.url.startsWith("https://"))
-    ).slice(0,24) : defaultShortcuts.slice();
-  } catch (_) { shortcuts = defaultShortcuts.slice(); }
+  const appData = window.__YAMI_APP_DATA && typeof window.__YAMI_APP_DATA === "object"
+    ? window.__YAMI_APP_DATA : {};
+  let shortcuts = Array.isArray(appData.shortcuts) ? appData.shortcuts.filter(item =>
+    item && typeof item.name === "string" && typeof item.url === "string"
+    && (item.url.startsWith("http://") || item.url.startsWith("https://"))
+  ).slice(0,24) : defaultShortcuts.slice();
 
   let editingIndex = null;
   function saveShortcuts() {
-    try {
-      localStorage.setItem("yami.shortcuts", JSON.stringify(shortcuts));
-      return true;
-    } catch (_) {
-      showShortcutStatus("Could not save shortcuts. Check browser storage settings.", true);
-      return false;
-    }
+    persistAppData();
+    return true;
   }
   function showShortcutStatus(message, error=false) {
-    const status=document.getElementById("shortcut-status");
-    status.textContent=message;
-    status.style.color=error?"#ff8585":"#aaa";
+    for(const id of ["shortcut-status","settings-status"]){
+      const status=document.getElementById(id);
+      if(status){status.textContent=message;status.style.color=error?"#ff8585":"#aaa";}
+    }
   }
   function resetShortcutForm() {
     editingIndex=null;
@@ -430,32 +448,245 @@ body.webpage-active #stars{display:none}
   document.getElementById("shortcut-form").addEventListener("input",()=>showShortcutStatus(""));
   renderShortcuts();
   let state = {tabs:[],activeId:1,adBlockEnabled:true,blockedCount:0,sessionRestored:false,searchEngine:"google",darkModeOverride:false,downloads:[],siteWhitelisted:false,filterStatus:{source:"Built-in fallback rules",rule_count:0,updating:false}};
-  let settings={searchEngine:"google"};
-  try{const saved=JSON.parse(localStorage.getItem("yami.settings")||"{}");if(["google","bing","duckduckgo"].includes(saved.searchEngine))settings.searchEngine=saved.searchEngine;}catch(_){}
-  const saveSettings=()=>{try{localStorage.setItem("yami.settings",JSON.stringify(settings));}catch(_){}};
-  let savedSession=[];
-  try{const saved=JSON.parse(localStorage.getItem("yami.session")||"[]");if(Array.isArray(saved))savedSession=saved.filter(url=>typeof url==="string"&&(url.startsWith("http://")||url.startsWith("https://"))).slice(0,20);}catch(_){}
+  let settings = {
+    searchEngine: ["google","bing","duckduckgo"].includes(appData.settings?.search_engine) ? appData.settings.search_engine : "google",
+    restoreSession: appData.settings?.restore_session !== false,
+    accentColor: ["purple","blue","pink","green"].includes(appData.settings?.accent_color) ? appData.settings.accent_color : "purple",
+    animationsEnabled: appData.settings?.animations_enabled !== false,
+    historyRetentionDays: [0,7,30,90].includes(Number(appData.settings?.history_retention_days)) ? Number(appData.settings.history_retention_days) : 0
+  };
+  const saveSettings=()=>persistAppData();
+  let savedSession = settings.restoreSession && Array.isArray(appData.session)
+    ? appData.session.filter(url=>typeof url==="string"&&(url.startsWith("http://")||url.startsWith("https://"))).slice(0,20)
+    : [];
+  let lastPersistedSession = JSON.stringify(Array.isArray(appData.session)?appData.session:[]);
+  let lastAppliedZoomKey = "";
   window.addEventListener("load",()=>{send("set-search-engine",null,settings.searchEngine);send("restore-session",null,JSON.stringify(savedSession));});
   const bookmarkButton=document.getElementById("bookmark-button");
   const moreButton=document.getElementById("more-button");
+  const sidebarButton=document.getElementById("sidebar-button");
+  const smartSidebar=document.getElementById("smart-sidebar");
+  const sidebarTitle=document.getElementById("sidebar-title");
+  const sidebarNav=document.getElementById("sidebar-nav");
+  const sidebarContent=document.getElementById("sidebar-content");
+  let sidebarMode="bookmarks";
   const browserPopover=document.getElementById("browser-popover");
   const popoverContent=document.getElementById("popover-content");
   let popoverMode="menu";
-  let bookmarks=[];
-  let historyItems=[];
-  try {
-    const stored=JSON.parse(localStorage.getItem("yami.bookmarks")||"[]");
-    if(Array.isArray(stored)) bookmarks=stored.filter(item=>item&&typeof item.url==="string"&&typeof item.title==="string").slice(0,500);
-  } catch (_) {}
-  try {
-    const stored=JSON.parse(localStorage.getItem("yami.history")||"[]");
-    if(Array.isArray(stored)) historyItems=stored.filter(item=>item&&typeof item.url==="string"&&typeof item.title==="string").slice(0,500);
-  } catch (_) {}
+  let bookmarks = Array.isArray(appData.bookmarks) ? appData.bookmarks.filter(item =>
+    item && typeof item.url==="string" && typeof item.title==="string"
+    && (item.url.startsWith("http://") || item.url.startsWith("https://"))
+  ).slice(0,500) : [];
+  let historyItems = Array.isArray(appData.history) ? appData.history.filter(item =>
+    item && typeof item.url==="string" && typeof item.title==="string"
+    && (item.url.startsWith("http://") || item.url.startsWith("https://"))
+  ).slice(0,500) : [];
+  function normalizeHistory(items){
+    const cutoff=settings.historyRetentionDays>0
+      ? Math.floor(Date.now()/1000)-settings.historyRetentionDays*86400 : 0;
+    const seen=new Set();
+    return items.filter(item=>{
+      const visitedAt=Number(item.visited_at)||0;
+      if(cutoff&&visitedAt&&visitedAt<cutoff)return false;
+      if(seen.has(item.url))return false;
+      seen.add(item.url);
+      return true;
+    }).slice(0,500);
+  }
+  historyItems=normalizeHistory(historyItems);
   const activeTab=()=>state.tabs.find(tab=>tab.id===state.activeId);
   const currentUrl=()=>activeTab()?.url||"";
   const currentTitle=()=>activeTab()?.title||currentUrl();
-  const persistBookmarks=()=>{try{localStorage.setItem("yami.bookmarks",JSON.stringify(bookmarks));}catch(_){ }};
-  const persistHistory=()=>{try{localStorage.setItem("yami.history",JSON.stringify(historyItems));}catch(_){ }};
+  const persistAppData=()=>{
+    const session = state.sessionRestored
+      ? state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20)
+      : (Array.isArray(appData.session) ? appData.session : []);
+    lastPersistedSession = JSON.stringify(session);
+    appData.site_zoom ||= {};
+    appData.site_permissions ||= {};
+    appData.tab_groups ||= [];
+    send("save-app-data",null,JSON.stringify({
+      schema_version:1,
+      bookmarks,
+      history:historyItems.slice(0,500),
+      shortcuts,
+      session,
+      site_zoom:appData.site_zoom,
+      site_permissions:appData.site_permissions,
+      tab_groups:appData.tab_groups,
+      notes:appData.notes||"",
+      settings:{
+        search_engine:settings.searchEngine,
+        restore_session:settings.restoreSession,
+        accent_color:settings.accentColor,
+        animations_enabled:settings.animationsEnabled,
+        history_retention_days:settings.historyRetentionDays
+      }
+    }));
+  };
+  const persistBookmarks=()=>persistAppData();
+  const persistHistory=()=>persistAppData();
+  const bookmarkImport=document.createElement("input");
+  bookmarkImport.type="file";
+  bookmarkImport.accept=".html,.htm,text/html";
+  bookmarkImport.style.display="none";
+  document.body.append(bookmarkImport);
+  function escapeHtml(value){
+    return String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+  }
+  function exportBookmarks(){
+    const entries=bookmarks.map(item=>'<DT><A HREF="'+escapeHtml(item.url)+'">'+escapeHtml(item.title||item.url)+'</A>').join("\n");
+    const html='<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Yami Bookmarks</TITLE>\n<H1>Yami Bookmarks</H1>\n<DL><p>\n'+entries+'\n</DL><p>';
+    const blob=new Blob([html],{type:"text/html;charset=utf-8"});
+    const objectUrl=URL.createObjectURL(blob);
+    const link=document.createElement("a");link.href=objectUrl;link.download="yami-bookmarks.html";
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
+  }
+  bookmarkImport.addEventListener("change",()=>{
+    const file=bookmarkImport.files?.[0];if(!file)return;
+    const reader=new FileReader();
+    reader.onload=()=>{
+      try{
+        const parsed=new DOMParser().parseFromString(String(reader.result||""),"text/html");
+        const imported=[];
+        for(const anchor of parsed.querySelectorAll("a[href]")){
+          try{
+            const url=new URL(anchor.getAttribute("href"));
+            if((url.protocol==="http:"||url.protocol==="https:")&&!bookmarks.some(item=>item.url===url.href)&&!imported.some(item=>item.url===url.href)){
+              imported.push({title:(anchor.textContent||url.hostname).trim().slice(0,200),url:url.href});
+            }
+          }catch(_){}
+        }
+        bookmarks=[...imported,...bookmarks].slice(0,500);
+        persistBookmarks();updateBookmarkButton();
+        if(browserPopover.classList.contains("open"))renderPopover("settings");
+        showShortcutStatus("Imported "+imported.length+" bookmark(s).");
+      }catch(_){showShortcutStatus("Could not read this bookmark file.",true);}
+    };
+    reader.readAsText(file);bookmarkImport.value="";
+  });
+  window.yamiBrowsingDataCleared = success => {
+    if(success){
+      historyItems=[];
+      appData.site_permissions={};
+      persistAppData();
+      if(browserPopover.classList.contains("open"))renderPopover("settings");
+      showShortcutStatus("Browsing data cleared.");
+    }else{
+      showShortcutStatus("Could not clear browsing data. Update WebView2 and try again.",true);
+    }
+  };
+  window.yamiAppDataSaved = saved => {
+    if (!saved) showShortcutStatus("Could not save browser data. Check disk permissions.",true);
+  };
+  document.documentElement.dataset.accent=settings.accentColor;
+  function currentSiteHost(){
+    try{return new URL(currentUrl()).hostname.toLowerCase();}catch(_){return "";}
+  }
+  function currentSiteZoom(){
+    const host=currentSiteHost();
+    return host&&appData.site_zoom&&Number(appData.site_zoom[host])||100;
+  }
+  function changeSiteZoom(delta){
+    const host=currentSiteHost();if(!host)return;
+    const next=Math.max(50,Math.min(200,currentSiteZoom()+delta));
+    appData.site_zoom ||= {};
+    if(next===100)delete appData.site_zoom[host];else appData.site_zoom[host]=next;
+    persistAppData();
+    send("set-zoom",state.activeId,String(next));
+    if(browserPopover.classList.contains("open")&&popoverMode==="settings")renderPopover("settings");
+  }
+  function setSitePermission(kind,value){
+    const host=currentSiteHost();
+    if(!host){showShortcutStatus("Open a website before changing its permissions.",true);return;}
+    send("set-site-permission",state.activeId,JSON.stringify({kind,state:value}));
+    showShortcutStatus("Updating "+kind+" permission for "+host+"…");
+  }
+  window.yamiSitePermissionUpdated=(kind,host,value,success)=>{
+    if(success){
+      appData.site_permissions ||= {};
+      appData.site_permissions[host] ||= {};
+      if(value==="default")delete appData.site_permissions[host][kind];
+      else appData.site_permissions[host][kind]=value;
+      if(!Object.keys(appData.site_permissions[host]).length)delete appData.site_permissions[host];
+      if(browserPopover.classList.contains("open")&&popoverMode==="settings")renderPopover("settings");
+      showShortcutStatus(kind+" permission updated for "+host+".");
+    }else{
+      showShortcutStatus("Could not update "+kind+" permission. Check WebView2 support.",true);
+    }
+  };
+  function groupForUrl(url){
+    return (appData.tab_groups||[]).find(group=>group.urls?.includes(url));
+  }
+  function groupCurrentTab(){
+    const url=currentUrl();if(!url)return;
+    const name=(prompt("Name this tab group:")||"").trim().slice(0,32);
+    if(!name)return;
+    appData.tab_groups ||= [];
+    let group=appData.tab_groups.find(item=>item.name.toLowerCase()===name.toLowerCase());
+    if(!group){group={name,urls:[]};appData.tab_groups.push(group);}
+    if(!group.urls.includes(url))group.urls.push(url);
+    persistAppData();renderTabs();
+    if(smartSidebar.classList.contains("open"))renderSidebar("groups");
+  }
+  function removeCurrentTabFromGroup(){
+    const url=currentUrl();if(!url)return;
+    appData.tab_groups=(appData.tab_groups||[]).map(group=>({...group,urls:group.urls.filter(item=>item!==url)})).filter(group=>group.urls.length);
+    persistAppData();renderTabs();
+    if(smartSidebar.classList.contains("open"))renderSidebar("groups");
+  }
+  function renderSidebar(mode=sidebarMode){
+    sidebarMode=mode;sidebarTitle.textContent=mode==="bookmarks"?"Bookmarks":mode==="history"?"History":mode==="tabs"?"Open tabs":mode==="groups"?"Tab groups":mode==="notes"?"Quick notes":mode.startsWith("group:")?mode.slice(6):"Workspace";
+    sidebarNav.replaceChildren();
+    for(const [key,label] of [["bookmarks","Bookmarks"],["history","History"],["tabs","Tabs"],["groups","Groups"],["notes","Notes"]]){
+      const button=document.createElement("button");button.type="button";button.textContent=label;button.classList.toggle("active",mode===key);button.addEventListener("click",()=>renderSidebar(key));sidebarNav.append(button);
+    }
+    sidebarContent.replaceChildren();
+    if(mode==="bookmarks"||mode==="history"){
+      const items=mode==="bookmarks"?bookmarks:historyItems;
+      for(const item of items){
+        const button=document.createElement("button");button.className="sidebar-entry";button.type="button";
+        const title=document.createElement("strong");title.textContent=item.title||item.url;
+        const url=document.createElement("small");url.textContent=item.url;
+        button.append(title,url);button.addEventListener("click",()=>{send("navigate",state.activeId,item.url);closeSidebar();});sidebarContent.append(button);
+      }
+      if(!items.length){const empty=document.createElement("div");empty.className="popover-empty";empty.textContent=mode==="bookmarks"?"No bookmarks yet.":"No history yet.";sidebarContent.append(empty);}
+    }else if(mode==="tabs"||mode.startsWith("group:")){
+      const groupName=mode.startsWith("group:")?mode.slice(6):null;
+      const group=groupName?(appData.tab_groups||[]).find(item=>item.name===groupName):null;
+      for(const tab of state.tabs.filter(item=>!group||group.urls.includes(item.url))){
+        const button=document.createElement("button");button.className="sidebar-entry";button.type="button";
+        const title=document.createElement("strong");title.textContent=tab.title||"New Tab";
+        const url=document.createElement("small");url.textContent=tab.url||"New Tab";
+        button.append(title,url);button.addEventListener("click",()=>{send("switch-tab",tab.id);closeSidebar();});sidebarContent.append(button);
+      }
+    }else if(mode==="groups"){
+      for(const group of appData.tab_groups||[]){
+        const button=document.createElement("button");button.className="sidebar-entry";button.type="button";
+        const title=document.createElement("strong");title.textContent=group.name;
+        const count=document.createElement("small");count.textContent=group.urls.length+" saved tab(s)";
+        button.append(title,count);button.addEventListener("click",()=>renderSidebar("group:"+group.name));sidebarContent.append(button);
+      }
+      const create=document.createElement("button");create.className="menu-item";create.type="button";create.textContent="Group current tab";create.addEventListener("click",groupCurrentTab);sidebarContent.append(create);
+    }else if(mode==="notes"){
+      const notes=document.createElement("textarea");notes.className="sidebar-notes";notes.placeholder="Write a note for this browser…";notes.value=appData.notes||"";
+      const save=document.createElement("button");save.className="menu-item";save.type="button";save.textContent="Save notes";save.addEventListener("click",()=>{appData.notes=notes.value.slice(0,5000);persistAppData();save.textContent="Saved";});
+      sidebarContent.append(notes,save);
+    }
+  }
+  function openSidebar(mode="bookmarks"){
+    if(browserPopover.classList.contains("open"))closePopover();
+    send("open-menu",state.activeId);smartSidebar.classList.add("open");renderSidebar(mode);
+  }
+  function closeSidebar(){
+    if(!smartSidebar.classList.contains("open"))return;
+    smartSidebar.classList.remove("open");
+    if(!browserPopover.classList.contains("open"))send("close-menu",state.activeId);
+  }
+  sidebarButton.addEventListener("click",()=>smartSidebar.classList.contains("open")?closeSidebar():openSidebar());
+  document.getElementById("sidebar-close").addEventListener("click",closeSidebar);
+  document.addEventListener("pointerdown",event=>{if(smartSidebar.classList.contains("open")&&!smartSidebar.contains(event.target)&&event.target!==sidebarButton)closeSidebar();});
   function updateBookmarkButton(){
     const saved=!!currentUrl()&&bookmarks.some(item=>item.url===currentUrl());
     bookmarkButton.classList.toggle("saved",saved);
@@ -471,6 +702,7 @@ body.webpage-active #stars{display:none}
     else bookmarks.unshift({title:currentTitle(),url});
     persistBookmarks();updateBookmarkButton();
     if(browserPopover.classList.contains("open")&&popoverMode==="bookmarks")renderPopover("bookmarks");
+    if(smartSidebar.classList.contains("open")&&sidebarMode==="bookmarks")renderSidebar("bookmarks");
   }
   function renderSavedList(items,kind){
     const list=document.createElement("div");
@@ -511,6 +743,9 @@ body.webpage-active #stars{display:none}
         ["↻","Reload page",()=>{send("reload",state.activeId);closePopover();}],
         ["adblock","Ad blocker · "+state.blockedCount+" blocked",()=>send("toggle-adblock",state.activeId)],
         ["⌕","Search tabs",()=>renderPopover("tabs")],
+        ["☷","Open sidebar",()=>{closePopover();openSidebar();}],
+        ["▣","Group current tab",()=>{groupCurrentTab();}],
+        ["×","Remove tab from group",()=>removeCurrentTabFromGroup()],
         ["Aa","Reader mode",()=>{send("reader-mode",state.activeId);closePopover();}],
         ["▣","Picture in picture",()=>{send("picture-in-picture",state.activeId);closePopover();}],
         ["◐",`Dark mode for this site: ${state.darkModeOverride?"On":"Off"}`,()=>{send("toggle-dark-mode",state.activeId);}],
@@ -531,6 +766,7 @@ body.webpage-active #stars{display:none}
       const separator=document.createElement("div");separator.className="menu-separator";popoverContent.append(separator);
       const note=document.createElement("div");note.className="popover-note";note.textContent="Yami Browser · Early access";popoverContent.append(note);
     }else if(mode==="settings"){
+      const settingsStatus=document.createElement("div");settingsStatus.id="settings-status";settingsStatus.className="popover-note";popoverContent.append(settingsStatus);
       const row=document.createElement("label");row.className="settings-row";
       const label=document.createElement("span");label.textContent="Default search engine";
       const select=document.createElement("select");
@@ -538,7 +774,64 @@ body.webpage-active #stars{display:none}
       select.value=settings.searchEngine;
       select.addEventListener("change",()=>{settings.searchEngine=select.value;saveSettings();send("set-search-engine",null,settings.searchEngine);});
       row.append(label,select);popoverContent.append(row);
-      const note=document.createElement("div");note.className="popover-note";note.textContent="Settings are saved on this device.";popoverContent.append(note);
+      const historyRetentionRow=document.createElement("label");historyRetentionRow.className="settings-row";
+      const historyRetentionLabel=document.createElement("span");historyRetentionLabel.textContent="Keep browsing history";
+      const historyRetentionSelect=document.createElement("select");
+      [[0,"Forever"],[7,"7 days"],[30,"30 days"],[90,"90 days"]].forEach(([days,name])=>{
+        const option=document.createElement("option");option.value=String(days);option.textContent=name;historyRetentionSelect.append(option);
+      });
+      historyRetentionSelect.value=String(settings.historyRetentionDays);
+      historyRetentionSelect.addEventListener("change",()=>{
+        settings.historyRetentionDays=Number(historyRetentionSelect.value);
+        historyItems=normalizeHistory(historyItems);
+        persistAppData();
+        if(smartSidebar.classList.contains("open")&&sidebarMode==="history")renderSidebar("history");
+        showShortcutStatus("History retention updated.");
+      });
+      historyRetentionRow.append(historyRetentionLabel,historyRetentionSelect);popoverContent.append(historyRetentionRow);
+      const restoreRow=document.createElement("label");restoreRow.className="settings-row";
+      const restoreLabel=document.createElement("span");restoreLabel.textContent="Restore tabs on startup";
+      const restoreToggle=document.createElement("input");restoreToggle.type="checkbox";restoreToggle.checked=settings.restoreSession;
+      restoreToggle.addEventListener("change",()=>{settings.restoreSession=restoreToggle.checked;saveSettings();});
+      restoreRow.append(restoreLabel,restoreToggle);popoverContent.append(restoreRow);
+      const accentRow=document.createElement("label");accentRow.className="settings-row";
+      const accentLabel=document.createElement("span");accentLabel.textContent="Accent color";
+      const accentSelect=document.createElement("select");
+      [["purple","Purple"],["blue","Blue"],["pink","Pink"],["green","Green"]].forEach(([value,name])=>{const option=document.createElement("option");option.value=value;option.textContent=name;accentSelect.append(option);});
+      accentSelect.value=settings.accentColor;
+      accentSelect.addEventListener("change",()=>{settings.accentColor=accentSelect.value;document.documentElement.dataset.accent=settings.accentColor;saveSettings();});
+      accentRow.append(accentLabel,accentSelect);popoverContent.append(accentRow);
+      const zoomRow=document.createElement("div");zoomRow.className="settings-row";
+      const zoomLabel=document.createElement("span");zoomLabel.textContent="Website zoom";
+      const zoomControls=document.createElement("div");zoomControls.className="zoom-controls";
+      const zoomOut=document.createElement("button");zoomOut.type="button";zoomOut.textContent="−";zoomOut.title="Zoom out";zoomOut.addEventListener("click",()=>changeSiteZoom(-10));
+      const zoomValue=document.createElement("span");zoomValue.textContent=currentSiteZoom()+"%";
+      const zoomIn=document.createElement("button");zoomIn.type="button";zoomIn.textContent="+";zoomIn.title="Zoom in";zoomIn.addEventListener("click",()=>changeSiteZoom(10));
+      const zoomReset=document.createElement("button");zoomReset.type="button";zoomReset.textContent="↺";zoomReset.title="Reset zoom";zoomReset.addEventListener("click",()=>changeSiteZoom(100-currentSiteZoom()));
+      zoomControls.append(zoomOut,zoomValue,zoomIn,zoomReset);zoomRow.append(zoomLabel,zoomControls);popoverContent.append(zoomRow);
+      const motionRow=document.createElement("label");motionRow.className="settings-row";
+      const motionLabel=document.createElement("span");motionLabel.textContent="Animated background";
+      const motionToggle=document.createElement("input");motionToggle.type="checkbox";motionToggle.checked=settings.animationsEnabled;
+      motionToggle.addEventListener("change",()=>{settings.animationsEnabled=motionToggle.checked;reduce=!settings.animationsEnabled||window.matchMedia("(prefers-reduced-motion: reduce)").matches;saveSettings();});
+      motionRow.append(motionLabel,motionToggle);popoverContent.append(motionRow);
+      const permissionHeading=document.createElement("div");permissionHeading.className="popover-note";permissionHeading.textContent=currentSiteHost()?"Site permissions · "+currentSiteHost():"Site permissions · Open a website first";popoverContent.append(permissionHeading);
+      for(const [kind,labelText] of [["camera","Camera"],["microphone","Microphone"],["geolocation","Location"],["notifications","Notifications"]]){
+        const permissionRow=document.createElement("label");permissionRow.className="settings-row";
+        const permissionLabel=document.createElement("span");permissionLabel.textContent=labelText;
+        const permissionSelect=document.createElement("select");
+        [["default","Default"],["allow","Allow"],["deny","Block"]].forEach(([value,name])=>{const option=document.createElement("option");option.value=value;option.textContent=name;permissionSelect.append(option);});
+        const host=currentSiteHost();
+        permissionSelect.value=host?(appData.site_permissions?.[host]?.[kind]||"default"):"default";
+        permissionSelect.disabled=!host;
+        permissionSelect.addEventListener("change",()=>setSitePermission(kind,permissionSelect.value));
+        permissionRow.append(permissionLabel,permissionSelect);popoverContent.append(permissionRow);
+      }
+      const permissionNote=document.createElement("div");permissionNote.className="popover-note";permissionNote.textContent="Permissions apply to the current site. Windows may still ask for device access.";popoverContent.append(permissionNote);
+      const transferHeading=document.createElement("div");transferHeading.className="popover-note";transferHeading.textContent="Bookmarks";popoverContent.append(transferHeading);
+      const exportButton=document.createElement("button");exportButton.className="menu-item";exportButton.type="button";exportButton.textContent="Export bookmarks (HTML)";exportButton.addEventListener("click",exportBookmarks);popoverContent.append(exportButton);
+      const importButton=document.createElement("button");importButton.className="menu-item";importButton.type="button";importButton.textContent="Import bookmarks (HTML)";importButton.addEventListener("click",()=>bookmarkImport.click());popoverContent.append(importButton);
+      const clearButton=document.createElement("button");clearButton.className="menu-item";clearButton.type="button";clearButton.textContent="Clear browsing data…";clearButton.addEventListener("click",()=>{if(clearButton.dataset.confirm==="yes"){clearButton.disabled=true;clearButton.textContent="Clearing…";send("clear-browsing-data",state.activeId);}else{clearButton.dataset.confirm="yes";clearButton.textContent="Confirm: clear site data & history";}});popoverContent.append(clearButton);
+      const note=document.createElement("div");note.className="popover-note";note.textContent="Settings and bookmarks are stored locally on this device.";popoverContent.append(note);
     }else if(mode==="tabs"){
       const input=document.createElement("input");input.className="popover-search";input.placeholder="Search open tabs";input.autocomplete="off";
       const results=document.createElement("div");popoverContent.append(input,results);
@@ -582,6 +875,7 @@ body.webpage-active #stars{display:none}
   bookmarkButton.addEventListener("click",addBookmark);
   moreButton.addEventListener("click",()=>{
     if(browserPopover.classList.contains("open")){closePopover();return;}
+    if(smartSidebar.classList.contains("open"))closeSidebar();
     send("open-menu",state.activeId);
     renderPopover("menu");browserPopover.classList.add("open");
   });
@@ -597,6 +891,8 @@ body.webpage-active #stars{display:none}
       const item=document.createElement("div");
       item.className="tab"+(tab.id===state.activeId?" active":"");
       item.title=tab.url||"New Tab";
+      const group=tab.url&&groupForUrl(tab.url);
+      if(group){const dot=document.createElement("span");dot.className="tab-group-dot";dot.title="Group: "+group.name;item.append(dot);}
       const title=document.createElement("span");
       title.className="tab-title";
       title.textContent=tab.title||"New Tab";
@@ -623,10 +919,23 @@ body.webpage-active #stars{display:none}
 
   window.yamiSetState = next => {
     state=next;
+    const activeForZoom=state.tabs.find(tab=>tab.id===state.activeId);
+    if(activeForZoom?.url){
+      try{
+        const host=new URL(activeForZoom.url).hostname.toLowerCase();
+        const zoom=Number(appData.site_zoom?.[host])||100;
+        const zoomKey=state.activeId+":"+host+":"+zoom;
+        if(zoomKey!==lastAppliedZoomKey){send("set-zoom",state.activeId,String(zoom));lastAppliedZoomKey=zoomKey;}
+      }catch(_){}
+    }
     if(state.searchEngine&&settings.searchEngine!==state.searchEngine){settings.searchEngine=state.searchEngine;saveSettings();}
-    if(state.sessionRestored){try{localStorage.setItem("yami.session",JSON.stringify(state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20)));}catch(_){}}
+    if(state.sessionRestored){
+      const sessionKey=JSON.stringify(state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20));
+      if(sessionKey!==lastPersistedSession)persistAppData();
+    }
     renderTabs();
-    if(browserPopover.classList.contains("open")&&["menu","privacy","downloads"].includes(popoverMode))renderPopover(popoverMode);
+    if(browserPopover.classList.contains("open")&&["menu","privacy","downloads","settings"].includes(popoverMode))renderPopover(popoverMode);
+    if(smartSidebar.classList.contains("open")&&["tabs","groups","group:"].some(prefix=>sidebarMode===prefix||sidebarMode.startsWith(prefix)))renderSidebar(sidebarMode);
     const active=state.tabs.find(tab=>tab.id===state.activeId);
     const isHome=!active||!active.url;
     document.body.classList.toggle("webpage-active",!isHome);
@@ -643,8 +952,10 @@ body.webpage-active #stars{display:none}
     if(active?.url){
       const previous=historyItems[0];
       if(!previous||previous.url!==active.url){
-        historyItems.unshift({title:active.title||active.url,url:active.url});
-        historyItems=historyItems.slice(0,200);
+        historyItems=normalizeHistory([
+          {title:active.title||active.url,url:active.url,visited_at:Math.floor(Date.now()/1000)},
+          ...historyItems.filter(item=>item.url!==active.url)
+        ]);
         persistHistory();
       }
     }
@@ -690,11 +1001,15 @@ body.webpage-active #stars{display:none}
     if((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==="p"){
       event.preventDefault();send("picture-in-picture",state.activeId);
     }
+    if((event.ctrlKey||event.metaKey)&&(event.key==="+"||event.key==="=")){event.preventDefault();changeSiteZoom(10);}
+    if((event.ctrlKey||event.metaKey)&&event.key==="-"){event.preventDefault();changeSiteZoom(-10);}
+    if((event.ctrlKey||event.metaKey)&&event.key==="0"){event.preventDefault();changeSiteZoom(100-currentSiteZoom());}
+    if(event.key==="Escape")closeSidebar();
   });
 
   const canvas=document.getElementById("stars");
   const ctx=canvas.getContext("2d");
-  const reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let reduce=!settings.animationsEnabled;
   let stars=[];
   let bursts=[];
   let pointer={x:-1000,y:-1000,down:false,dragged:null,lastX:0,lastY:0};
@@ -710,10 +1025,10 @@ body.webpage-active #stars{display:none}
       vx:0,vy:0,
       driftX:0,driftY:0,
       flowAngle:(Math.random()-.5)*1.15,
-      speed:.12+Math.random()*.24,
+      speed:.32+Math.random()*.32,
       wavePhase:Math.random()*Math.PI*2,
       waveSpeed:.00018+Math.random()*.00022,
-      waveSize:.08+Math.random()*.16,
+      waveSize:.12+Math.random()*.22,
       r:.9+Math.random()*1.35,a:.42+Math.random()*.48,
       p:Math.random()*Math.PI*2,twinkle:Math.random()>.78
     }));
@@ -774,7 +1089,7 @@ body.webpage-active #stars{display:none}
         const repel=(1-d/100)*.012*dt;
         star.vx-=dx/d*repel;star.vy-=dy/d*repel;
       }
-      if(pointer.dragged!==index){
+      if(pointer.dragged!==index&&!reduce){
         star.vx*=.985;star.vy*=.985;
         const wave=Math.sin(now*star.waveSpeed+star.wavePhase)*star.waveSize;
         star.x+=(Math.cos(star.flowAngle)*star.speed+star.vx)*dt;
@@ -790,7 +1105,7 @@ body.webpage-active #stars{display:none}
       ctx.beginPath();ctx.arc(star.x,star.y,star.r*2.8,0,Math.PI*2);ctx.fill();
       if(star.twinkle){ctx.globalAlpha=star.a*pulse*.28;ctx.fillRect(star.x-2.4,star.y-.35,4.8,.7);ctx.fillRect(star.x-.35,star.y-2.4,.7,4.8);}
     }
-    for(const burst of bursts){
+    if(!reduce)for(const burst of bursts){
       burst.life-=.022*dt;burst.r+=2.8*dt;
       ctx.globalAlpha=Math.max(0,burst.life)*.7;ctx.strokeStyle="#ffffff";ctx.lineWidth=1.2;
       ctx.beginPath();ctx.arc(burst.x,burst.y,burst.r,0,Math.PI*2);ctx.stroke();
@@ -800,7 +1115,7 @@ body.webpage-active #stars{display:none}
         ctx.beginPath();ctx.arc(burst.x+Math.cos(particle.angle)*distance,burst.y+Math.sin(particle.angle)*distance,particle.size,0,Math.PI*2);ctx.fill();
       }
     }
-    bursts=bursts.filter(burst=>burst.life>0);
+    bursts=reduce?[]:bursts.filter(burst=>burst.life>0);
     ctx.globalAlpha=1;
     raf=requestAnimationFrame(draw);
   }
