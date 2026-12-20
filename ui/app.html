@@ -83,6 +83,21 @@ body{position:relative}
 #bookmark-button.saved{color:#fff}
 .browser-popover{position:absolute;right:0;top:42px;z-index:30;width:300px;max-height:420px;overflow:auto;padding:12px;border:1px solid #3b3b3b;border-radius:13px;background:#141414;box-shadow:0 18px 50px #000b;display:none}
 .browser-popover.open{display:block}
+.smart-sidebar{position:fixed;z-index:35;top:104px;left:0;bottom:0;width:300px;max-width:85vw;display:none;flex-direction:column;gap:10px;padding:14px;background:#101014;border-right:1px solid #383342;box-shadow:16px 0 45px #0008;color:#eee}
+.smart-sidebar.open{display:flex}
+.sidebar-heading{display:flex;align-items:center;justify-content:space-between;font-weight:700}
+.sidebar-heading button{border:0;background:transparent;color:#aaa;font-size:20px;cursor:pointer}
+.sidebar-nav{display:flex;gap:5px;flex-wrap:wrap}
+.sidebar-nav button{border:1px solid #34303f;border-radius:8px;padding:6px 9px;background:#191720;color:#bbb;cursor:pointer}
+.sidebar-nav button.active{border-color:var(--purple);color:var(--purple2)}
+#sidebar-content{min-height:0;flex:1;overflow:auto}
+.sidebar-entry{width:100%;display:flex;flex-direction:column;gap:3px;text-align:left;padding:10px;margin:4px 0;border:1px solid #302c39;border-radius:9px;background:#17151d;color:#eee;cursor:pointer}
+.sidebar-entry small{color:#999;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-notes{width:100%;min-height:180px;resize:vertical;border:1px solid #3b3548;border-radius:9px;background:#17151d;color:#eee;padding:10px;font:12px/1.5 'Segoe UI',sans-serif}
+.tab-group-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--purple);box-shadow:0 0 7px var(--purple2)}
+.zoom-controls{display:flex;align-items:center;gap:8px}
+.zoom-controls button{width:28px;height:28px;border:1px solid #383342;border-radius:7px;background:#1a1820;color:#eee;cursor:pointer}
+.zoom-controls span{min-width:42px;text-align:center;color:#ddd;font-variant-numeric:tabular-nums}
 /* Keep the browser chrome clean when a website is underneath it. */
 body.webpage-active #stars{display:none}
 .adblock-menu-item{display:flex;align-items:center;gap:10px}
@@ -155,6 +170,7 @@ body.webpage-active #stars{display:none}
       <input id="address" autocomplete="off" spellcheck="false" placeholder="Search Google or enter a URL">
     </div>
     <div class="toolbar-right">
+      <button class="window-action" id="sidebar-button" title="Open sidebar" aria-label="Open sidebar">☷</button>
       <button class="window-action" id="bookmark-button" title="Bookmark this page" aria-label="Bookmark this page">☆</button>
       <button class="window-action" id="more-button" title="More options" aria-label="More options">⋮</button>
       <div class="browser-popover" id="browser-popover" role="dialog" aria-label="Browser menu">
@@ -163,6 +179,11 @@ body.webpage-active #stars{display:none}
     </div>
   </div>
 </div>
+<aside class="smart-sidebar" id="smart-sidebar" aria-label="Smart sidebar">
+  <div class="sidebar-heading"><span id="sidebar-title">Workspace</span><button id="sidebar-close" type="button" aria-label="Close sidebar">×</button></div>
+  <nav class="sidebar-nav" id="sidebar-nav"></nav>
+  <div id="sidebar-content"></div>
+</aside>
 <section class="home" id="home">
   <div class="home-inner">
     <svg class="moon-mark" viewBox="0 0 128 128" fill="none" aria-label="Yami crescent moon">
@@ -440,6 +461,12 @@ body.webpage-active #stars{display:none}
   window.addEventListener("load",()=>{send("set-search-engine",null,settings.searchEngine);send("restore-session",null,JSON.stringify(savedSession));});
   const bookmarkButton=document.getElementById("bookmark-button");
   const moreButton=document.getElementById("more-button");
+  const sidebarButton=document.getElementById("sidebar-button");
+  const smartSidebar=document.getElementById("smart-sidebar");
+  const sidebarTitle=document.getElementById("sidebar-title");
+  const sidebarNav=document.getElementById("sidebar-nav");
+  const sidebarContent=document.getElementById("sidebar-content");
+  let sidebarMode="bookmarks";
   const browserPopover=document.getElementById("browser-popover");
   const popoverContent=document.getElementById("popover-content");
   let popoverMode="menu";
@@ -459,12 +486,17 @@ body.webpage-active #stars{display:none}
       ? state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20)
       : (Array.isArray(appData.session) ? appData.session : []);
     lastPersistedSession = JSON.stringify(session);
+    appData.site_zoom ||= {};
+    appData.tab_groups ||= [];
     send("save-app-data",null,JSON.stringify({
       schema_version:1,
       bookmarks,
       history:historyItems.slice(0,500),
       shortcuts,
       session,
+      site_zoom:appData.site_zoom,
+      tab_groups:appData.tab_groups,
+      notes:appData.notes||"",
       settings:{
         search_engine:settings.searchEngine,
         restore_session:settings.restoreSession,
@@ -534,6 +566,93 @@ body.webpage-active #stars{display:none}
     }
   };
   document.documentElement.dataset.accent=settings.accentColor;
+  function currentSiteHost(){
+    try{return new URL(currentUrl()).hostname.toLowerCase();}catch(_){return "";}
+  }
+  function currentSiteZoom(){
+    const host=currentSiteHost();
+    return host&&appData.site_zoom&&Number(appData.site_zoom[host])||100;
+  }
+  function changeSiteZoom(delta){
+    const host=currentSiteHost();if(!host)return;
+    const next=Math.max(50,Math.min(200,currentSiteZoom()+delta));
+    appData.site_zoom ||= {};
+    if(next===100)delete appData.site_zoom[host];else appData.site_zoom[host]=next;
+    persistAppData();
+    send("set-zoom",state.activeId,String(next));
+    if(browserPopover.classList.contains("open")&&popoverMode==="settings")renderPopover("settings");
+  }
+  function groupForUrl(url){
+    return (appData.tab_groups||[]).find(group=>group.urls?.includes(url));
+  }
+  function groupCurrentTab(){
+    const url=currentUrl();if(!url)return;
+    const name=(prompt("Name this tab group:")||"").trim().slice(0,32);
+    if(!name)return;
+    appData.tab_groups ||= [];
+    let group=appData.tab_groups.find(item=>item.name.toLowerCase()===name.toLowerCase());
+    if(!group){group={name,urls:[]};appData.tab_groups.push(group);}
+    if(!group.urls.includes(url))group.urls.push(url);
+    persistAppData();renderTabs();
+    if(smartSidebar.classList.contains("open"))renderSidebar("groups");
+  }
+  function removeCurrentTabFromGroup(){
+    const url=currentUrl();if(!url)return;
+    appData.tab_groups=(appData.tab_groups||[]).map(group=>({...group,urls:group.urls.filter(item=>item!==url)})).filter(group=>group.urls.length);
+    persistAppData();renderTabs();
+    if(smartSidebar.classList.contains("open"))renderSidebar("groups");
+  }
+  function renderSidebar(mode=sidebarMode){
+    sidebarMode=mode;sidebarTitle.textContent=mode==="bookmarks"?"Bookmarks":mode==="history"?"History":mode==="tabs"?"Open tabs":mode==="groups"?"Tab groups":mode==="notes"?"Quick notes":mode.startsWith("group:")?mode.slice(6):"Workspace";
+    sidebarNav.replaceChildren();
+    for(const [key,label] of [["bookmarks","Bookmarks"],["history","History"],["tabs","Tabs"],["groups","Groups"],["notes","Notes"]]){
+      const button=document.createElement("button");button.type="button";button.textContent=label;button.classList.toggle("active",mode===key);button.addEventListener("click",()=>renderSidebar(key));sidebarNav.append(button);
+    }
+    sidebarContent.replaceChildren();
+    if(mode==="bookmarks"||mode==="history"){
+      const items=mode==="bookmarks"?bookmarks:historyItems;
+      for(const item of items){
+        const button=document.createElement("button");button.className="sidebar-entry";button.type="button";
+        const title=document.createElement("strong");title.textContent=item.title||item.url;
+        const url=document.createElement("small");url.textContent=item.url;
+        button.append(title,url);button.addEventListener("click",()=>{send("navigate",state.activeId,item.url);closeSidebar();});sidebarContent.append(button);
+      }
+      if(!items.length){const empty=document.createElement("div");empty.className="popover-empty";empty.textContent=mode==="bookmarks"?"No bookmarks yet.":"No history yet.";sidebarContent.append(empty);}
+    }else if(mode==="tabs"||mode.startsWith("group:")){
+      const groupName=mode.startsWith("group:")?mode.slice(6):null;
+      const group=groupName?(appData.tab_groups||[]).find(item=>item.name===groupName):null;
+      for(const tab of state.tabs.filter(item=>!group||group.urls.includes(item.url))){
+        const button=document.createElement("button");button.className="sidebar-entry";button.type="button";
+        const title=document.createElement("strong");title.textContent=tab.title||"New Tab";
+        const url=document.createElement("small");url.textContent=tab.url||"New Tab";
+        button.append(title,url);button.addEventListener("click",()=>{send("switch-tab",tab.id);closeSidebar();});sidebarContent.append(button);
+      }
+    }else if(mode==="groups"){
+      for(const group of appData.tab_groups||[]){
+        const button=document.createElement("button");button.className="sidebar-entry";button.type="button";
+        const title=document.createElement("strong");title.textContent=group.name;
+        const count=document.createElement("small");count.textContent=group.urls.length+" saved tab(s)";
+        button.append(title,count);button.addEventListener("click",()=>renderSidebar("group:"+group.name));sidebarContent.append(button);
+      }
+      const create=document.createElement("button");create.className="menu-item";create.type="button";create.textContent="Group current tab";create.addEventListener("click",groupCurrentTab);sidebarContent.append(create);
+    }else if(mode==="notes"){
+      const notes=document.createElement("textarea");notes.className="sidebar-notes";notes.placeholder="Write a note for this browser…";notes.value=appData.notes||"";
+      const save=document.createElement("button");save.className="menu-item";save.type="button";save.textContent="Save notes";save.addEventListener("click",()=>{appData.notes=notes.value.slice(0,5000);persistAppData();save.textContent="Saved";});
+      sidebarContent.append(notes,save);
+    }
+  }
+  function openSidebar(mode="bookmarks"){
+    if(browserPopover.classList.contains("open"))closePopover();
+    send("open-menu",state.activeId);smartSidebar.classList.add("open");renderSidebar(mode);
+  }
+  function closeSidebar(){
+    if(!smartSidebar.classList.contains("open"))return;
+    smartSidebar.classList.remove("open");
+    if(!browserPopover.classList.contains("open"))send("close-menu",state.activeId);
+  }
+  sidebarButton.addEventListener("click",()=>smartSidebar.classList.contains("open")?closeSidebar():openSidebar());
+  document.getElementById("sidebar-close").addEventListener("click",closeSidebar);
+  document.addEventListener("pointerdown",event=>{if(smartSidebar.classList.contains("open")&&!smartSidebar.contains(event.target)&&event.target!==sidebarButton)closeSidebar();});
   function updateBookmarkButton(){
     const saved=!!currentUrl()&&bookmarks.some(item=>item.url===currentUrl());
     bookmarkButton.classList.toggle("saved",saved);
@@ -589,6 +708,9 @@ body.webpage-active #stars{display:none}
         ["↻","Reload page",()=>{send("reload",state.activeId);closePopover();}],
         ["adblock","Ad blocker · "+state.blockedCount+" blocked",()=>send("toggle-adblock",state.activeId)],
         ["⌕","Search tabs",()=>renderPopover("tabs")],
+        ["☷","Open sidebar",()=>{closePopover();openSidebar();}],
+        ["▣","Group current tab",()=>{groupCurrentTab();}],
+        ["×","Remove tab from group",()=>removeCurrentTabFromGroup()],
         ["Aa","Reader mode",()=>{send("reader-mode",state.activeId);closePopover();}],
         ["▣","Picture in picture",()=>{send("picture-in-picture",state.activeId);closePopover();}],
         ["◐",`Dark mode for this site: ${state.darkModeOverride?"On":"Off"}`,()=>{send("toggle-dark-mode",state.activeId);}],
@@ -628,6 +750,14 @@ body.webpage-active #stars{display:none}
       accentSelect.value=settings.accentColor;
       accentSelect.addEventListener("change",()=>{settings.accentColor=accentSelect.value;document.documentElement.dataset.accent=settings.accentColor;saveSettings();});
       accentRow.append(accentLabel,accentSelect);popoverContent.append(accentRow);
+      const zoomRow=document.createElement("div");zoomRow.className="settings-row";
+      const zoomLabel=document.createElement("span");zoomLabel.textContent="Website zoom";
+      const zoomControls=document.createElement("div");zoomControls.className="zoom-controls";
+      const zoomOut=document.createElement("button");zoomOut.type="button";zoomOut.textContent="−";zoomOut.title="Zoom out";zoomOut.addEventListener("click",()=>changeSiteZoom(-10));
+      const zoomValue=document.createElement("span");zoomValue.textContent=currentSiteZoom()+"%";
+      const zoomIn=document.createElement("button");zoomIn.type="button";zoomIn.textContent="+";zoomIn.title="Zoom in";zoomIn.addEventListener("click",()=>changeSiteZoom(10));
+      const zoomReset=document.createElement("button");zoomReset.type="button";zoomReset.textContent="↺";zoomReset.title="Reset zoom";zoomReset.addEventListener("click",()=>changeSiteZoom(100-currentSiteZoom()));
+      zoomControls.append(zoomOut,zoomValue,zoomIn,zoomReset);zoomRow.append(zoomLabel,zoomControls);popoverContent.append(zoomRow);
       const motionRow=document.createElement("label");motionRow.className="settings-row";
       const motionLabel=document.createElement("span");motionLabel.textContent="Animated background";
       const motionToggle=document.createElement("input");motionToggle.type="checkbox";motionToggle.checked=settings.animationsEnabled;
@@ -696,6 +826,8 @@ body.webpage-active #stars{display:none}
       const item=document.createElement("div");
       item.className="tab"+(tab.id===state.activeId?" active":"");
       item.title=tab.url||"New Tab";
+      const group=tab.url&&groupForUrl(tab.url);
+      if(group){const dot=document.createElement("span");dot.className="tab-group-dot";dot.title="Group: "+group.name;item.append(dot);}
       const title=document.createElement("span");
       title.className="tab-title";
       title.textContent=tab.title||"New Tab";
@@ -728,7 +860,8 @@ body.webpage-active #stars{display:none}
       if(sessionKey!==lastPersistedSession)persistAppData();
     }
     renderTabs();
-    if(browserPopover.classList.contains("open")&&["menu","privacy","downloads"].includes(popoverMode))renderPopover(popoverMode);
+    if(browserPopover.classList.contains("open")&&["menu","privacy","downloads","settings"].includes(popoverMode))renderPopover(popoverMode);
+    if(smartSidebar.classList.contains("open")&&["tabs","groups","group:"].some(prefix=>sidebarMode===prefix||sidebarMode.startsWith(prefix)))renderSidebar(sidebarMode);
     const active=state.tabs.find(tab=>tab.id===state.activeId);
     const isHome=!active||!active.url;
     document.body.classList.toggle("webpage-active",!isHome);
@@ -792,6 +925,10 @@ body.webpage-active #stars{display:none}
     if((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==="p"){
       event.preventDefault();send("picture-in-picture",state.activeId);
     }
+    if((event.ctrlKey||event.metaKey)&&(event.key==="+"||event.key==="=")){event.preventDefault();changeSiteZoom(10);}
+    if((event.ctrlKey||event.metaKey)&&event.key==="-"){event.preventDefault();changeSiteZoom(-10);}
+    if((event.ctrlKey||event.metaKey)&&event.key==="0"){event.preventDefault();changeSiteZoom(100-currentSiteZoom());}
+    if(event.key==="Escape")closeSidebar();
   });
 
   const canvas=document.getElementById("stars");
