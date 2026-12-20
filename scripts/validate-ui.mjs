@@ -35,7 +35,10 @@ for (const required of [
   "tab_groups",
   "set-zoom",
   "set-site-permission",
-  "window.yamiSitePermissionUpdated"
+  "window.yamiSitePermissionUpdated",
+  "history_retention_days",
+  "normalizeHistory",
+  "Keep browsing history"
 ]) {
   if (!html.includes(required)) {
     throw new Error("Missing browser data feature: " + required);
