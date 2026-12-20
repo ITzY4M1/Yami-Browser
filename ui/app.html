@@ -1044,7 +1044,7 @@ body.webpage-active #stars{display:none}
         const repel=(1-d/100)*.012*dt;
         star.vx-=dx/d*repel;star.vy-=dy/d*repel;
       }
-      if(pointer.dragged!==index){
+      if(pointer.dragged!==index&&!reduce){
         star.vx*=.985;star.vy*=.985;
         const wave=Math.sin(now*star.waveSpeed+star.wavePhase)*star.waveSize;
         star.x+=(Math.cos(star.flowAngle)*star.speed+star.vx)*dt;
@@ -1060,7 +1060,7 @@ body.webpage-active #stars{display:none}
       ctx.beginPath();ctx.arc(star.x,star.y,star.r*2.8,0,Math.PI*2);ctx.fill();
       if(star.twinkle){ctx.globalAlpha=star.a*pulse*.28;ctx.fillRect(star.x-2.4,star.y-.35,4.8,.7);ctx.fillRect(star.x-.35,star.y-2.4,.7,4.8);}
     }
-    for(const burst of bursts){
+    if(!reduce)for(const burst of bursts){
       burst.life-=.022*dt;burst.r+=2.8*dt;
       ctx.globalAlpha=Math.max(0,burst.life)*.7;ctx.strokeStyle="#ffffff";ctx.lineWidth=1.2;
       ctx.beginPath();ctx.arc(burst.x,burst.y,burst.r,0,Math.PI*2);ctx.stroke();
@@ -1070,7 +1070,7 @@ body.webpage-active #stars{display:none}
         ctx.beginPath();ctx.arc(burst.x+Math.cos(particle.angle)*distance,burst.y+Math.sin(particle.angle)*distance,particle.size,0,Math.PI*2);ctx.fill();
       }
     }
-    bursts=bursts.filter(burst=>burst.life>0);
+    bursts=reduce?[]:bursts.filter(burst=>burst.life>0);
     ctx.globalAlpha=1;
     raf=requestAnimationFrame(draw);
   }
