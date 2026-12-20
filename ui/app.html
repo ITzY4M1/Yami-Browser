@@ -220,18 +220,26 @@ body.webpage-active #stars{display:none}
 <script>
 (() => {
   const send = (command, id, value) => window.ipc.postMessage(JSON.stringify({command,id,value}));
-  // Show the agreement only until it has been accepted in this WebView2 profile.
-  const LEGAL_VERSION = "1.0";
+  // Agreement state is owned by the native Rust app, not WebView localStorage.
   const legalOverlay = document.getElementById("legal-overlay");
   const legalCheckbox = document.getElementById("legal-checkbox");
   const legalAccept = document.getElementById("legal-accept");
-  let legalAccepted = false;
-  try { legalAccepted = localStorage.getItem("yami.legal.acceptedVersion") === LEGAL_VERSION; } catch (_) {}
+  let legalAccepted = window.__YAMI_LEGAL_ACCEPTED === true;
   if (!legalAccepted) legalOverlay.classList.add("open");
   function syncLegalAcceptState() {
     legalAccept.disabled = !legalCheckbox.checked;
     legalAccept.setAttribute("aria-disabled", String(legalAccept.disabled));
   }
+  window.yamiLegalAcceptedByHost = saved => {
+    if (saved) {
+      legalAccepted = true;
+      legalOverlay.classList.remove("open");
+      legalAccept.textContent = "Accepted";
+    } else {
+      legalAccept.disabled = false;
+      legalAccept.textContent = "Could not save. Try again";
+    }
+  };
   legalCheckbox.addEventListener("change", syncLegalAcceptState);
   // Clicking the agreement text also toggles the checkbox reliably in WebView2.
   legalCheckbox.closest(".legal-check").addEventListener("click", event => {
@@ -244,18 +252,9 @@ body.webpage-active #stars{display:none}
       legalCheckbox.focus();
       return;
     }
-    try {
-      localStorage.setItem("yami.legal.acceptedVersion", LEGAL_VERSION);
-      if (localStorage.getItem("yami.legal.acceptedVersion") !== LEGAL_VERSION) {
-        legalAccept.textContent = "Storage unavailable";
-        return;
-      }
-    } catch (_) {
-      legalAccept.textContent = "Storage unavailable";
-      return;
-    }
-    legalAccepted = true;
-    legalOverlay.classList.remove("open");
+    legalAccept.disabled = true;
+    legalAccept.textContent = "Saving...";
+    send("accept-legal", null);
   });
   const tabList = document.getElementById("tab-list");
   const newTabButton = document.getElementById("new-tab");
