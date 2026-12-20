@@ -895,8 +895,9 @@ fn main() -> wry::Result<()> {
                 let success = result.is_ok();
                 if success {
                     app_data.history.clear();
+                    app_data.site_permissions.clear();
                     let _ = save_app_data(&app_data);
-                    downloads.retain(|item| item.status == "In progress");
+                    downloads.retain(|item| item.status == "In progress" || item.status == "Paused");
                 } else if let Err(error) = result {
                     eprintln!("{error}");
                 }
