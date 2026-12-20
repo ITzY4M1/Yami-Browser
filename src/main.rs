@@ -75,7 +75,7 @@ enum UserEvent {
     DownloadUpdated(DownloadSnapshot),
     FilterListsDownloaded(Result<(String, String), String>),
     BrowsingDataCleared(Result<(), String>),
-    SitePermissionUpdated { kind: String, result: Result<(), String> },
+    SitePermissionUpdated { kind: String, host: String, state: String, result: Result<(), String> },
 }
 
 struct Tab {
@@ -677,18 +677,11 @@ fn main() -> wry::Result<()> {
                                 if let (Some(kind), Some(permission_state), Some(origin)) = (kind, permission_state, origin) {
                                     let host = Url::parse(&origin).ok().and_then(|url| url.host_str().map(str::to_string));
                                     if let Some(host) = host {
-                                        if state_name == "default" {
-                                            if let Some(permissions) = app_data.site_permissions.get_mut(&host) {
-                                                permissions.remove(&kind_name);
-                                                if permissions.is_empty() { app_data.site_permissions.remove(&host); }
-                                            }
-                                        } else {
-                                            app_data.site_permissions.entry(host).or_default().insert(kind_name.clone(), state_name);
-                                        }
-                                        let _ = save_app_data(&app_data);
                                     }
                                     let permission_proxy = proxy.clone();
                                     let callback_kind = kind_name.clone();
+                                    let callback_host = host.clone();
+                                    let callback_state = state_name.clone();
                                     let handler = SetPermissionStateCompletedHandler::create(Box::new(move |error| {
                                         let result = if error.is_ok() {
                                             Ok(())
@@ -697,6 +690,8 @@ fn main() -> wry::Result<()> {
                                         };
                                         let _ = permission_proxy.send_event(UserEvent::SitePermissionUpdated {
                                             kind: callback_kind,
+                                            host: callback_host,
+                                            state: callback_state,
                                             result,
                                         });
                                         Ok(())
@@ -713,7 +708,9 @@ fn main() -> wry::Result<()> {
                                     if let Err(error) = started {
                                         eprintln!("Could not set site permission: {error}");
                                         let kind_json = serde_json::to_string(&kind_name).unwrap_or_else(|_| "\"unknown\"".to_string());
-                                        let script = format!("window.yamiSitePermissionUpdated && window.yamiSitePermissionUpdated({kind_json}, false);");
+                                        let host_json = serde_json::to_string(&host).unwrap_or_else(|_| "\"unknown\"".to_string());
+                                        let state_json = serde_json::to_string(&state_name).unwrap_or_else(|_| "\"default\"".to_string());
+                                        let script = format!("window.yamiSitePermissionUpdated && window.yamiSitePermissionUpdated({kind_json}, {host_json}, {state_json}, false);");
                                         let _ = chrome.evaluate_script(&script);
                                     }
                                 }
@@ -872,11 +869,26 @@ fn main() -> wry::Result<()> {
                     session_restored, &search_engine, dark_mode_override, &downloads, &filter_status, &filter_engine,
                 );
             }
-            Event::UserEvent(UserEvent::SitePermissionUpdated { kind, result }) => {
+            Event::UserEvent(UserEvent::SitePermissionUpdated { kind, host, state, result }) => {
                 let success = result.is_ok();
-                if let Err(error) = result { eprintln!("{error}"); }
+                if success {
+                    if state == "default" {
+                        let remove_host = if let Some(permissions) = app_data.site_permissions.get_mut(&host) {
+                            permissions.remove(&kind);
+                            permissions.is_empty()
+                        } else { false };
+                        if remove_host { app_data.site_permissions.remove(&host); }
+                    } else {
+                        app_data.site_permissions.entry(host.clone()).or_default().insert(kind.clone(), state.clone());
+                    }
+                    let _ = save_app_data(&app_data);
+                } else if let Err(error) = result {
+                    eprintln!("{error}");
+                }
                 let kind_json = serde_json::to_string(&kind).unwrap_or_else(|_| "\"unknown\"".to_string());
-                let script = format!("window.yamiSitePermissionUpdated && window.yamiSitePermissionUpdated({kind_json}, {success});");
+                let host_json = serde_json::to_string(&host).unwrap_or_else(|_| "\"unknown\"".to_string());
+                let state_json = serde_json::to_string(&state).unwrap_or_else(|_| "\"default\"".to_string());
+                let script = format!("window.yamiSitePermissionUpdated && window.yamiSitePermissionUpdated({kind_json}, {host_json}, {state_json}, {success});");
                 let _ = chrome.evaluate_script(&script);
             }
             Event::UserEvent(UserEvent::BrowsingDataCleared(result)) => {
