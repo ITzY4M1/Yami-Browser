@@ -26,13 +26,14 @@ use webview2_com::{
     take_pwstr, BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
     StateChangedEventHandler, TrySuspendCompletedHandler,
     Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_8, COREWEBVIEW2_DOWNLOAD_STATE,
+        ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_8, ICoreWebView2Controller2,
+        COREWEBVIEW2_COLOR, COREWEBVIEW2_DOWNLOAD_STATE,
         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
         COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
         COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
     },
 };
-use windows::core::{BOOL, Interface, PWSTR};
+use windows::{core::{BOOL, Interface, PWSTR}, Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE}}};
 use wry::{Rect, WebView, WebViewBuilder, WebViewExtWindows};
 
 const CHROME_HEIGHT: u32 = 104;
@@ -320,11 +321,17 @@ fn install_download_handler(
     Ok(())
 }
 
-fn set_active_visibility(tabs: &mut [Tab], active_id: u64, menu_open: bool) {
+fn raise_webview(webview: &WebView) {
+    unsafe {
+        let _ = SetWindowPos(webview.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+    }
+}
+
+fn set_active_visibility(tabs: &mut [Tab], active_id: u64, menu_open: bool, chrome: &WebView) {
     for tab in tabs {
         if let Some(webview) = &tab.webview {
             let is_active = tab.id == active_id;
-            let _ = webview.set_visible(is_active && !menu_open);
+            let _ = webview.set_visible(is_active);
 
             if is_active && tab.suspended {
                 if let Ok(core3) = webview.webview().cast::<ICoreWebView2_3>() {
@@ -349,6 +356,11 @@ fn set_active_visibility(tabs: &mut [Tab], active_id: u64, menu_open: bool) {
                 }
             }
         }
+    }
+    if menu_open {
+        raise_webview(chrome);
+    } else if let Some(active) = tabs.iter().find(|tab| tab.id == active_id) {
+        if let Some(webview) = &active.webview { raise_webview(webview); } else { raise_webview(chrome); }
     }
 }
 
@@ -386,6 +398,9 @@ fn main() -> wry::Result<()> {
             }
         })
         .build_as_child(&window)?;
+    if let Ok(controller2) = chrome.controller().cast::<ICoreWebView2Controller2>() {
+        let _ = unsafe { controller2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 0, R: 0, G: 0, B: 0 }) };
+    }
 
     let mut tabs = vec![Tab {
         id: 1,
@@ -625,7 +640,7 @@ fn main() -> wry::Result<()> {
                     _ => {}
                 }
 
-                set_active_visibility(&mut tabs, active_id, menu_open);
+                set_active_visibility(&mut tabs, active_id, menu_open, &chrome);
                 sync_ui(
                     &chrome, &tabs, active_id,
                     adblock_enabled.load(Ordering::Relaxed),
