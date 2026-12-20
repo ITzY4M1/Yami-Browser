@@ -220,7 +220,7 @@ body.webpage-active #stars{display:none}
 <script>
 (() => {
   const send = (command, id, value) => window.ipc.postMessage(JSON.stringify({command,id,value}));
-  // Agreement state is owned by the native Rust app, not WebView localStorage.
+  // Agreement state is owned by the native Rust app and persisted under LocalAppData.
   const legalOverlay = document.getElementById("legal-overlay");
   const legalCheckbox = document.getElementById("legal-checkbox");
   const legalAccept = document.getElementById("legal-accept");
