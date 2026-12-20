@@ -11,7 +11,7 @@ const MAX_HISTORY: usize = 500;
 const MAX_SHORTCUTS: usize = 24;
 const MAX_SESSION_TABS: usize = 20;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppData {
     pub schema_version: u32,
@@ -20,6 +20,23 @@ pub struct AppData {
     pub shortcuts: Vec<Shortcut>,
     pub session: Vec<String>,
     pub settings: BrowserSettings,
+}
+
+impl Default for AppData {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            bookmarks: Vec::new(),
+            history: Vec::new(),
+            shortcuts: vec![
+                Shortcut { name: "YouTube".to_string(), url: "https://www.youtube.com".to_string() },
+                Shortcut { name: "GitHub".to_string(), url: "https://github.com".to_string() },
+                Shortcut { name: "Gmail".to_string(), url: "https://mail.google.com".to_string() },
+            ],
+            session: Vec::new(),
+            settings: BrowserSettings::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
