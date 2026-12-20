@@ -247,6 +247,17 @@ mod tests {
         ];
         data.settings.search_engine = "unknown".into();
         data.settings.accent_color = "url(javascript:alert(1))".into();
+        data.site_zoom.insert("example.com".into(), 350);
+        data.site_zoom.insert("safe.example".into(), 125);
+        data.site_permissions.insert("example.com".into(), HashMap::from([
+            ("camera".into(), "allow".into()),
+            ("unknown".into(), "allow".into()),
+            ("microphone".into(), "maybe".into()),
+        ]));
+        data.tab_groups = vec![TabGroup {
+            name: "Work".into(),
+            urls: vec!["https://example.com".into(), "file:///private".into()],
+        }];
 
         data.normalize();
 
@@ -254,5 +265,9 @@ mod tests {
         assert_eq!(data.session, vec!["https://example.com"]);
         assert_eq!(data.settings.search_engine, "google");
         assert_eq!(data.settings.accent_color, "purple");
+        assert_eq!(data.site_zoom.get("safe.example"), Some(&125));
+        assert!(!data.site_zoom.contains_key("example.com"));
+        assert_eq!(data.site_permissions["example.com"].len(), 1);
+        assert_eq!(data.tab_groups[0].urls, vec!["https://example.com"]);
     }
 }
