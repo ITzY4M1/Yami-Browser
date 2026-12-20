@@ -525,7 +525,7 @@ body.webpage-active #stars{display:none}
     const objectUrl=URL.createObjectURL(blob);
     const link=document.createElement("a");link.href=objectUrl;link.download="yami-bookmarks.html";
     document.body.append(link);link.click();link.remove();
-    URL.revokeObjectURL(objectUrl);
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
   }
   bookmarkImport.addEventListener("change",()=>{
     const file=bookmarkImport.files?.[0];if(!file)return;
@@ -685,6 +685,7 @@ body.webpage-active #stars{display:none}
     else bookmarks.unshift({title:currentTitle(),url});
     persistBookmarks();updateBookmarkButton();
     if(browserPopover.classList.contains("open")&&popoverMode==="bookmarks")renderPopover("bookmarks");
+    if(smartSidebar.classList.contains("open")&&sidebarMode==="bookmarks")renderSidebar("bookmarks");
   }
   function renderSavedList(items,kind){
     const list=document.createElement("div");
@@ -842,6 +843,7 @@ body.webpage-active #stars{display:none}
   bookmarkButton.addEventListener("click",addBookmark);
   moreButton.addEventListener("click",()=>{
     if(browserPopover.classList.contains("open")){closePopover();return;}
+    if(smartSidebar.classList.contains("open"))closeSidebar();
     send("open-menu",state.activeId);
     renderPopover("menu");browserPopover.classList.add("open");
   });
