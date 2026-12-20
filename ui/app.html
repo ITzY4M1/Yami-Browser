@@ -275,24 +275,17 @@ body.webpage-active #stars{display:none}
     {name:"GitHub",url:"https://github.com"},
     {name:"Gmail",url:"https://mail.google.com"}
   ];
-  let shortcuts;
-  try {
-    const saved = JSON.parse(localStorage.getItem("yami.shortcuts") || "null");
-    shortcuts = Array.isArray(saved) ? saved.filter(item =>
-      item && typeof item.name === "string" && typeof item.url === "string"
-      && (item.url.startsWith("http://") || item.url.startsWith("https://"))
-    ).slice(0,24) : defaultShortcuts.slice();
-  } catch (_) { shortcuts = defaultShortcuts.slice(); }
+  const appData = window.__YAMI_APP_DATA && typeof window.__YAMI_APP_DATA === "object"
+    ? window.__YAMI_APP_DATA : {};
+  let shortcuts = Array.isArray(appData.shortcuts) ? appData.shortcuts.filter(item =>
+    item && typeof item.name === "string" && typeof item.url === "string"
+    && (item.url.startsWith("http://") || item.url.startsWith("https://"))
+  ).slice(0,24) : defaultShortcuts.slice();
 
   let editingIndex = null;
   function saveShortcuts() {
-    try {
-      localStorage.setItem("yami.shortcuts", JSON.stringify(shortcuts));
-      return true;
-    } catch (_) {
-      showShortcutStatus("Could not save shortcuts. Check browser storage settings.", true);
-      return false;
-    }
+    persistAppData();
+    return true;
   }
   function showShortcutStatus(message, error=false) {
     const status=document.getElementById("shortcut-status");
@@ -430,32 +423,60 @@ body.webpage-active #stars{display:none}
   document.getElementById("shortcut-form").addEventListener("input",()=>showShortcutStatus(""));
   renderShortcuts();
   let state = {tabs:[],activeId:1,adBlockEnabled:true,blockedCount:0,sessionRestored:false,searchEngine:"google",darkModeOverride:false,downloads:[],siteWhitelisted:false,filterStatus:{source:"Built-in fallback rules",rule_count:0,updating:false}};
-  let settings={searchEngine:"google"};
-  try{const saved=JSON.parse(localStorage.getItem("yami.settings")||"{}");if(["google","bing","duckduckgo"].includes(saved.searchEngine))settings.searchEngine=saved.searchEngine;}catch(_){}
-  const saveSettings=()=>{try{localStorage.setItem("yami.settings",JSON.stringify(settings));}catch(_){}};
-  let savedSession=[];
-  try{const saved=JSON.parse(localStorage.getItem("yami.session")||"[]");if(Array.isArray(saved))savedSession=saved.filter(url=>typeof url==="string"&&(url.startsWith("http://")||url.startsWith("https://"))).slice(0,20);}catch(_){}
+  let settings = {
+    searchEngine: ["google","bing","duckduckgo"].includes(appData.settings?.search_engine) ? appData.settings.search_engine : "google",
+    restoreSession: appData.settings?.restore_session !== false,
+    accentColor: ["purple","blue","pink","green"].includes(appData.settings?.accent_color) ? appData.settings.accent_color : "purple",
+    animationsEnabled: appData.settings?.animations_enabled !== false
+  };
+  const saveSettings=()=>persistAppData();
+  let savedSession = settings.restoreSession && Array.isArray(appData.session)
+    ? appData.session.filter(url=>typeof url==="string"&&(url.startsWith("http://")||url.startsWith("https://"))).slice(0,20)
+    : [];
   window.addEventListener("load",()=>{send("set-search-engine",null,settings.searchEngine);send("restore-session",null,JSON.stringify(savedSession));});
   const bookmarkButton=document.getElementById("bookmark-button");
   const moreButton=document.getElementById("more-button");
   const browserPopover=document.getElementById("browser-popover");
   const popoverContent=document.getElementById("popover-content");
   let popoverMode="menu";
-  let bookmarks=[];
-  let historyItems=[];
-  try {
-    const stored=JSON.parse(localStorage.getItem("yami.bookmarks")||"[]");
-    if(Array.isArray(stored)) bookmarks=stored.filter(item=>item&&typeof item.url==="string"&&typeof item.title==="string").slice(0,500);
-  } catch (_) {}
-  try {
-    const stored=JSON.parse(localStorage.getItem("yami.history")||"[]");
-    if(Array.isArray(stored)) historyItems=stored.filter(item=>item&&typeof item.url==="string"&&typeof item.title==="string").slice(0,500);
-  } catch (_) {}
+  let bookmarks = Array.isArray(appData.bookmarks) ? appData.bookmarks.filter(item =>
+    item && typeof item.url==="string" && typeof item.title==="string"
+    && (item.url.startsWith("http://") || item.url.startsWith("https://"))
+  ).slice(0,500) : [];
+  let historyItems = Array.isArray(appData.history) ? appData.history.filter(item =>
+    item && typeof item.url==="string" && typeof item.title==="string"
+    && (item.url.startsWith("http://") || item.url.startsWith("https://"))
+  ).slice(0,500) : [];
   const activeTab=()=>state.tabs.find(tab=>tab.id===state.activeId);
   const currentUrl=()=>activeTab()?.url||"";
   const currentTitle=()=>activeTab()?.title||currentUrl();
-  const persistBookmarks=()=>{try{localStorage.setItem("yami.bookmarks",JSON.stringify(bookmarks));}catch(_){ }};
-  const persistHistory=()=>{try{localStorage.setItem("yami.history",JSON.stringify(historyItems));}catch(_){ }};
+  const persistAppData=()=>{
+    const session = state.sessionRestored
+      ? state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20)
+      : (Array.isArray(appData.session) ? appData.session : []);
+    send("save-app-data",null,JSON.stringify({
+      schema_version:1,
+      bookmarks,
+      history:historyItems.slice(0,500),
+      shortcuts,
+      session,
+      settings:{
+        search_engine:settings.searchEngine,
+        restore_session:settings.restoreSession,
+        accent_color:settings.accentColor,
+        animations_enabled:settings.animationsEnabled
+      }
+    }));
+  };
+  const persistBookmarks=()=>persistAppData();
+  const persistHistory=()=>persistAppData();
+  window.yamiAppDataSaved = saved => {
+    if (!saved) {
+      const status=document.getElementById("shortcut-status");
+      if(status){status.textContent="Could not save browser data. Check disk permissions.";status.style.color="#ff8585";}
+    }
+  };
+  document.documentElement.dataset.accent=settings.accentColor;
   function updateBookmarkButton(){
     const saved=!!currentUrl()&&bookmarks.some(item=>item.url===currentUrl());
     bookmarkButton.classList.toggle("saved",saved);
@@ -538,7 +559,28 @@ body.webpage-active #stars{display:none}
       select.value=settings.searchEngine;
       select.addEventListener("change",()=>{settings.searchEngine=select.value;saveSettings();send("set-search-engine",null,settings.searchEngine);});
       row.append(label,select);popoverContent.append(row);
-      const note=document.createElement("div");note.className="popover-note";note.textContent="Settings are saved on this device.";popoverContent.append(note);
+      const restoreRow=document.createElement("label");restoreRow.className="settings-row";
+      const restoreLabel=document.createElement("span");restoreLabel.textContent="Restore tabs on startup";
+      const restoreToggle=document.createElement("input");restoreToggle.type="checkbox";restoreToggle.checked=settings.restoreSession;
+      restoreToggle.addEventListener("change",()=>{settings.restoreSession=restoreToggle.checked;saveSettings();});
+      restoreRow.append(restoreLabel,restoreToggle);popoverContent.append(restoreRow);
+      const accentRow=document.createElement("label");accentRow.className="settings-row";
+      const accentLabel=document.createElement("span");accentLabel.textContent="Accent color";
+      const accentSelect=document.createElement("select");
+      [["purple","Purple"],["blue","Blue"],["pink","Pink"],["green","Green"]].forEach(([value,name])=>{const option=document.createElement("option");option.value=value;option.textContent=name;accentSelect.append(option);});
+      accentSelect.value=settings.accentColor;
+      accentSelect.addEventListener("change",()=>{settings.accentColor=accentSelect.value;document.documentElement.dataset.accent=settings.accentColor;saveSettings();});
+      accentRow.append(accentLabel,accentSelect);popoverContent.append(accentRow);
+      const motionRow=document.createElement("label");motionRow.className="settings-row";
+      const motionLabel=document.createElement("span");motionLabel.textContent="Animated background";
+      const motionToggle=document.createElement("input");motionToggle.type="checkbox";motionToggle.checked=settings.animationsEnabled;
+      motionToggle.addEventListener("change",()=>{settings.animationsEnabled=motionToggle.checked;saveSettings();});
+      motionRow.append(motionLabel,motionToggle);popoverContent.append(motionRow);
+      const transferHeading=document.createElement("div");transferHeading.className="popover-note";transferHeading.textContent="Bookmarks";popoverContent.append(transferHeading);
+      const exportButton=document.createElement("button");exportButton.className="menu-item";exportButton.type="button";exportButton.textContent="Export bookmarks (HTML)";exportButton.addEventListener("click",exportBookmarks);popoverContent.append(exportButton);
+      const importButton=document.createElement("button");importButton.className="menu-item";importButton.type="button";importButton.textContent="Import bookmarks (HTML)";importButton.addEventListener("click",()=>bookmarkImport.click());popoverContent.append(importButton);
+      const clearButton=document.createElement("button");clearButton.className="menu-item";clearButton.type="button";clearButton.textContent="Clear browsing data…";clearButton.addEventListener("click",()=>{if(clearButton.dataset.confirm==="yes"){clearButton.disabled=true;clearButton.textContent="Clearing…";send("clear-browsing-data",state.activeId);}else{clearButton.dataset.confirm="yes";clearButton.textContent="Confirm: clear site data & history";}});popoverContent.append(clearButton);
+      const note=document.createElement("div");note.className="popover-note";note.textContent="Settings and bookmarks are stored locally on this device.";popoverContent.append(note);
     }else if(mode==="tabs"){
       const input=document.createElement("input");input.className="popover-search";input.placeholder="Search open tabs";input.autocomplete="off";
       const results=document.createElement("div");popoverContent.append(input,results);
@@ -624,7 +666,7 @@ body.webpage-active #stars{display:none}
   window.yamiSetState = next => {
     state=next;
     if(state.searchEngine&&settings.searchEngine!==state.searchEngine){settings.searchEngine=state.searchEngine;saveSettings();}
-    if(state.sessionRestored){try{localStorage.setItem("yami.session",JSON.stringify(state.tabs.map(tab=>tab.url).filter(url=>url.startsWith("http://")||url.startsWith("https://")).slice(0,20)));}catch(_){}}
+    if(state.sessionRestored)persistAppData();
     renderTabs();
     if(browserPopover.classList.contains("open")&&["menu","privacy","downloads"].includes(popoverMode))renderPopover(popoverMode);
     const active=state.tabs.find(tab=>tab.id===state.activeId);
