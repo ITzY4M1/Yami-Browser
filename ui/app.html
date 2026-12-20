@@ -122,8 +122,10 @@ body.webpage-active #stars{display:none}
 .legal-content h2{margin:15px 0 5px;color:#fff;font-size:14px}.legal-content h2:first-child{margin-top:0}
 .legal-content p{margin:5px 0 10px}
 .legal-footer{padding:15px 26px 20px;border-top:1px solid #292929;background:#111}
-.legal-check{display:flex;align-items:flex-start;gap:10px;color:#ddd;font-size:12px;line-height:1.5;cursor:pointer}
-.legal-check input{width:16px;height:16px;flex:none;margin:1px 0 0;accent-color:#fff}
+.legal-check{display:flex;align-items:flex-start;gap:10px;color:#ddd;font-size:12px;line-height:1.5;cursor:pointer;position:relative;z-index:1;pointer-events:auto}
+.legal-check input{appearance:auto;-webkit-appearance:checkbox;width:20px;height:20px;min-width:20px;flex:none;margin:0;accent-color:#fff;cursor:pointer;pointer-events:auto;position:relative;z-index:2}
+.legal-check span{cursor:pointer;pointer-events:auto}
+.legal-accept{position:relative;z-index:2;pointer-events:auto}
 .legal-actions{display:flex;justify-content:flex-end;align-items:center;gap:9px;margin-top:14px}
 .legal-version{margin-right:auto;color:#777;font-size:10px}
 .legal-accept{min-width:150px;height:38px;padding:0 16px;border:1px solid #777;border-radius:9px;background:#f2f2f2;color:#111;font-weight:650;cursor:pointer}
@@ -226,13 +228,32 @@ body.webpage-active #stars{display:none}
   let legalAccepted = false;
   try { legalAccepted = localStorage.getItem("yami.legal.acceptedVersion") === LEGAL_VERSION; } catch (_) {}
   if (!legalAccepted) legalOverlay.classList.add("open");
-  legalCheckbox.addEventListener("change", () => { legalAccept.disabled = !legalCheckbox.checked; });
+  function syncLegalAcceptState() {
+    legalAccept.disabled = !legalCheckbox.checked;
+    legalAccept.setAttribute("aria-disabled", String(legalAccept.disabled));
+  }
+  legalCheckbox.addEventListener("change", syncLegalAcceptState);
+  // Clicking the agreement text also toggles the checkbox reliably in WebView2.
+  legalCheckbox.closest(".legal-check").addEventListener("click", event => {
+    if (event.target === legalCheckbox) return;
+    legalCheckbox.checked = !legalCheckbox.checked;
+    syncLegalAcceptState();
+  });
   legalAccept.addEventListener("click", () => {
-    if (!legalCheckbox.checked) return;
+    if (!legalCheckbox.checked) {
+      legalCheckbox.focus();
+      return;
+    }
     try {
       localStorage.setItem("yami.legal.acceptedVersion", LEGAL_VERSION);
-      if (localStorage.getItem("yami.legal.acceptedVersion") !== LEGAL_VERSION) return;
-    } catch (_) { return; }
+      if (localStorage.getItem("yami.legal.acceptedVersion") !== LEGAL_VERSION) {
+        legalAccept.textContent = "Storage unavailable";
+        return;
+      }
+    } catch (_) {
+      legalAccept.textContent = "Storage unavailable";
+      return;
+    }
     legalAccepted = true;
     legalOverlay.classList.remove("open");
   });
